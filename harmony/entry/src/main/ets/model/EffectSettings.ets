@@ -40,6 +40,8 @@ const LIP_COLORS: number[][] = [[], [.611, .352, .352, .500], [.752, .267, .231,
   [.713, .374, .409, .517], [.786, .326, .252, .629], [.476, .018, .025, .777]];
 const DEFAULT_SKIN: number[] = [0.6, 0.48, 0.1, 0, 0.12, 0.38, 0.28, 0, 0.45, 0.35, 0.28];
 const MALE_SKIN: number[] = [0.65, 0.38, 0.12, 0.22, 0.06, 0.48, 0.28, 0, 0.55, 0.35, 0.18];
+const DEFAULT_FACE: number[] = [0.28, 0.22, 0, 0, 0.15, 0.15, 0.18, 0.18, 0.10, 0.5, 0.5, 0.14, 0.5, 0.5, 0.5, 0, 0, 0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5];
+const MALE_FACE: number[] = [0.24, 0.16, 0, 0, 0.15, 0, 0, 0.18, 0, 0.5, 0.5, 0.14, 0.5, 0.5, 0.5, 0, 0, 0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5];
 const SETTINGS_SCHEMA: number = 2;
 
 function seriesName(family: string): string {
@@ -77,7 +79,7 @@ function unit(value: number, fallback: number = 0): number {
 
 export class EffectSettings {
   skin: number[] = DEFAULT_SKIN.slice();
-  face: number[] = FACE.map((item: EffectOption) => item.neutral);
+  face: number[] = DEFAULT_FACE.slice();
   filters: EffectOption[] = [new EffectOption('', '原色')];
   makeups: EffectOption[] = [new EffectOption('', '无妆')];
   filter: string = '';
@@ -166,7 +168,8 @@ export class EffectSettings {
       const defaults = this.malePreset ? MALE_SKIN : DEFAULT_SKIN;
       this.change(defaults[this.selected[0]]);
     } else if (this.tab === 1) {
-      this.change(this.options()[this.selected[1]].neutral);
+      const defaults = this.malePreset ? MALE_FACE : DEFAULT_FACE;
+      this.change(defaults[this.selected[1]]);
     } else {
       this.select(0);
     }
@@ -175,8 +178,7 @@ export class EffectSettings {
     this.malePreset = male;
     if (male) {
       this.skin = MALE_SKIN.slice();
-      this.face = FACE.map((item: EffectOption) => item.neutral);
-      this.face[0] = 0.24; this.face[1] = 0.16; this.face[4] = 0.15; this.face[7] = 0.18; this.face[11] = 0.14;
+      this.face = MALE_FACE.slice();
       this.makeup = ''; this.filter = ''; this.coupled = false;
       this.makeupStrength = 0.6; this.filterStrength = 0.0;
       this.selected = [this.selected[0], this.selected[1], 0, 0, 1];
@@ -186,11 +188,11 @@ export class EffectSettings {
     }
   }
   reset(): void { this.applyGenderPreset(this.malePreset); }
-  /** Female first-open and full reset: balanced skin, neutral shape, first makeup with its paired filter at 60%. */
+  /** Female first-open and full reset: balanced skin, natural female shape, first makeup with its paired filter at 60%. */
   private useAndroidDefaults(): void {
     this.malePreset = false;
     this.skin = DEFAULT_SKIN.slice();
-    this.face = FACE.map((item: EffectOption) => item.neutral);
+    this.face = DEFAULT_FACE.slice();
     this.makeup = ''; this.filter = ''; this.coupled = false;
     this.makeupStrength = 0.6; this.filterStrength = 0.6; this.selected = [0, 0, 0, 0, 0]; this.lipstickLevels = [0.6, 0.6, 0.6, 0.6, 0.6, 0.6];
     if (this.makeups.length > 1) {

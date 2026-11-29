@@ -72,7 +72,10 @@ settings.reset(); settings.apply(engine);
 const snapshot = () => JSON.parse(JSON.stringify({ skin: engine.skin, face: engine.face }));
 const baseline = snapshot();
 equal(baseline.skin.smoothing, 0.6 * 6, 'normalized smoothing scales to SDK 0–6');
-equal(baseline.skin.brightening, 0.5); equal(baseline.skin.rosiness, 0.1); equal(baseline.skin.sharpness, 0);
+equal(baseline.skin.brightening, 0.48); equal(baseline.skin.rosiness, 0.1); equal(baseline.skin.sharpness, 0);
+equal(baseline.face.faceSlimming, 0.28); equal(baseline.face.faceVTaper, 0.22); equal(baseline.face.faceShrinking, 0.15);
+equal(baseline.face.cheekboneWidth, 0.15); equal(baseline.face.jawWidth, 0.18); equal(baseline.face.eyeScale, 0.18);
+equal(baseline.face.eyeRoundness, 0.10); equal(baseline.face.noseWidth, 0.14);
 // Each UI control must change only its corresponding public SDK property.
 for (const tab of [0, 1]) {
   settings.tab = tab;
@@ -95,7 +98,7 @@ settings.tab = 2; settings.select(0); equal(settings.filter, manual, 'removing m
 settings.select(1); settings.select(0); equal(settings.filter, '', 'removing makeup clears coupled LUT');
 settings.tab = 2; settings.select(3); settings.change(0.63); settings.front = false; settings.save();
 const restored = new EffectSettings(); restored.initialize({}, catalog, filterIds);
-equal(restored.skin[0], 0.6); equal(restored.skin[1], 0.5);
+equal(restored.skin[0], 0.6); equal(restored.skin[1], 0.48);
 equal(restored.makeup, catalog.makeup[0].key); equal(restored.filter, catalog.makeup[0].filter);
 equal(restored.makeupStrength, 0.6); equal(restored.front, false);
 persisted = '{broken'; const damaged = new EffectSettings(); damaged.initialize({}, catalog, filterIds);
