@@ -36,8 +36,8 @@ export const FACE: EffectOption[] = [
 const LIPSTICKS: EffectOption[] = [new EffectOption('', '无'), new EffectOption('coral', '珊瑚色'),
   new EffectOption('grapefruit', '西柚色'), new EffectOption('rosewood', '豆沙粉'),
   new EffectOption('tangerine', '元气橘'), new EffectOption('vintage', '复古红')];
-const LIP_COLORS: number[][] = [[], [.611, .352, .352, .500], [.752, .267, .231, .543],
-  [.713, .374, .409, .517], [.786, .326, .252, .629], [.476, .018, .025, .777]];
+const LIP_COLORS: number[][] = [[], [.425, .135, .130, .780], [.495, .088, .075, .850],
+  [.455, .120, .106, .820], [.515, .118, .088, .840], [.415, .012, .032, .900]];
 const DEFAULT_SKIN: number[] = [0.6, 0.48, 0.1, 0, 0.12, 0.38, 0.28, 0, 0.45, 0.35, 0.28];
 const MALE_SKIN: number[] = [0.65, 0.38, 0.12, 0.22, 0.06, 0.48, 0.28, 0, 0.55, 0.35, 0.18];
 const DEFAULT_FACE: number[] = [0.28, 0.22, 0, 0, 0.15, 0.15, 0.18, 0.18, 0.10, 0.5, 0.5, 0.14, 0.5, 0.5, 0.5, 0, 0, 0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5];

@@ -65,7 +65,7 @@ settings.apply(engine);
 equal(engine.maxFaces, 1); equal(engine.frameBudgetMs, 1000 / 30);
 equal(engine.makeup, catalog.makeup[0].key); equal(engine.filter, catalog.makeup[0].filter);
 settings.tab = 4; settings.select(1); settings.change(0.35); settings.apply(engine);
-equal([...engine.lipstick], [0.611, 0.352, 0.352, 0.5]); equal(engine.lipstickStrength, 0.35);
+equal([...engine.lipstick], [0.425, 0.135, 0.13, 0.78]); equal(engine.lipstickStrength, 0.35);
 settings.select(2); settings.change(0.8); settings.select(1); equal(settings.strength(), 0.35);
 settings.select(0); settings.apply(engine); equal(engine.lipstick, null); equal(engine.makeup, catalog.makeup[0].key);
 settings.reset(); settings.apply(engine);
