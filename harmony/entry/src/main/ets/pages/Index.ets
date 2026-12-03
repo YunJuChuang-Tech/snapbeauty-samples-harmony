@@ -3,7 +3,7 @@ import fs from '@ohos.file.fs';
 import { SnapBeautyEngine } from '@snapbeauty/core';
 import { installDemoAssets } from '../model/MakeupAssets';
 import { CameraPreview } from '../model/CameraPreview';
-import { EffectOption, EffectSettings } from '../model/EffectSettings';
+import { EffectOption, EffectSettings, TABS } from '../model/EffectSettings';
 
 interface FilterCatalog { inputScale: Record<string, number>; }
 interface HostFilter { id: string; file: string; width: number; height: number; }
@@ -169,13 +169,13 @@ struct Index {
               }))
               if (this.panel && this.ready) {
                 Row({ space: 6 }) {
-                  Text(this.tab === 2 ? '妆容浓度' : this.tab === 3 ? '滤镜' : this.tab === 4 ? '口红' : this.options[this.selected]?.label || '强度')
+                  Text(this.settings.sliderTitle())
                     .fontSize(11).fontColor('#F2F4EC').maxLines(1)
                   Slider({ value: this.strength * 100, min: 0, max: 100, step: 1 })
-                    .layoutWeight(1).height(28).selectedColor('#DDFF9A').enabled(this.tab < 2 || this.selected > 0)
+                    .layoutWeight(1).height(28).selectedColor('#DDFF9A').enabled(this.settings.sliderEnabled())
                     .onChange((value: number) => { this.settings.change(value / 100); this.update(); })
                   Text(this.valueLabel()).fontSize(12).fontColor('#DDFF9A').width(30).textAlign(TextAlign.End)
-                  if (this.tab < 2) {
+                  if (this.tab < 2 || (this.tab === 11 && this.settings.sliderEnabled())) {
                     Text('恢复').fontSize(10).fontColor('#A3ADA4').padding({ left: 4, right: 2 })
                       .onClick(() => { this.settings.resetItem(); this.update(); })
                   }
@@ -190,13 +190,16 @@ struct Index {
                     }, (item: EffectOption) => item.id)
                   }
                 }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').height(36)
-                Row() {
-                  ForEach(['美肤', '美型', '妆容', '滤镜', '口红'], (title: string, index: number) => {
-                    Text(title).fontSize(13).fontWeight(this.tab === index ? FontWeight.Bold : FontWeight.Normal)
-                      .fontColor(this.tab === index ? '#DDFF9A' : '#A3ADA4').layoutWeight(1).textAlign(TextAlign.Center)
-                      .height(34).onClick(() => { this.settings.tab = index; this.refresh(); })
-                  })
-                }.width('100%').padding({ bottom: 6 })
+                Scroll() {
+                  Row({ space: 14 }) {
+                    ForEach(TABS, (title: string, index: number) => {
+                      Text(title).fontSize(13).fontWeight(this.tab === index ? FontWeight.Bold : FontWeight.Normal)
+                        .fontColor(this.tab === index ? '#DDFF9A' : '#A3ADA4').textAlign(TextAlign.Center)
+                        .height(34).padding({ left: 4, right: 4 })
+                        .onClick(() => { this.settings.tab = index; this.refresh(); })
+                    })
+                  }
+                }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').padding({ bottom: 6 })
               }
             }.width('100%').padding({ left: 14, right: 14 }).backgroundColor('#A8101411')
               .borderRadius({ topLeft: 20, topRight: 20 })

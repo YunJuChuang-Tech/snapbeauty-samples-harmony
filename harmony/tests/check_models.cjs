@@ -23,7 +23,35 @@ function load(file, modules) {
 // Exercise the sample models against the documented public SDK objects here;
 // the real HAR is separately compiled/linked by Hvigor in build.py.
 const installed = path.join(root, 'entry/oh_modules/@snapbeauty/core');
-const sdk = { SkinParams: class {}, FaceParams: class {}, SnapBeautyEngine: class {} };
+class EyeMakeupParams {
+  constructor() { this.id = ''; this.strength = 0; this.eyeshadowScale = 1; this.aegyoSalScale = 1; this.contactLensId = ''; this.contactLensScale = 1; }
+  static off() { return new EyeMakeupParams(); }
+  static contactLensOnly(lensId, strength = 0.7) { const p = new EyeMakeupParams(); p.strength = strength; p.eyeshadowScale = 0; p.aegyoSalScale = 0; p.contactLensId = lensId; return p; }
+}
+class LowLightParams {
+  constructor() { this.enabled = false; this.strength = 0.65; this.autoAdapt = true; this.denoise = 0.5; this.exposure = 0; this.temperature = 0; }
+  static off() { return new LowLightParams(); }
+  static auto() { const p = new LowLightParams(); p.enabled = true; return p; }
+  static night() { const p = new LowLightParams(); p.enabled = true; p.strength = 0.9; p.denoise = 0.75; return p; }
+  static backlit() { const p = new LowLightParams(); p.enabled = true; p.strength = 0.75; p.autoAdapt = false; return p; }
+}
+class StudioLightingParams {
+  constructor() { this.bgDim = 0; this.bgDesaturate = 0; this.bgWarmth = 0; this.fgLift = 0; this.rimLight = 0; }
+  static off() { return new StudioLightingParams(); }
+  static studioKey() { const p = new StudioLightingParams(); p.bgDim = 0.42; p.bgDesaturate = 0.16; p.bgWarmth = -0.32; p.fgLift = 0.34; p.rimLight = 0.46; return p; }
+  static cinematicCool() { const p = new StudioLightingParams(); p.bgDim = 0.36; p.bgDesaturate = 0.12; p.bgWarmth = -0.68; p.fgLift = 0.28; p.rimLight = 0.56; return p; }
+  static colorPop() { const p = new StudioLightingParams(); p.bgDim = 0.22; p.bgDesaturate = 1.0; p.fgLift = 0.20; p.rimLight = 0.28; return p; }
+}
+class ChromaKeyParams {
+  constructor() { this.enabled = false; this.keyColorR = 0; this.keyColorG = 1; this.keyColorB = 0; this.similarity = 0.4; this.smoothness = 0.1; this.spill = 0.35; }
+  static off() { return new ChromaKeyParams(); }
+  static greenScreen() { const p = new ChromaKeyParams(); p.enabled = true; return p; }
+  static blueScreen() { const p = new ChromaKeyParams(); p.enabled = true; p.keyColorG = 0; p.keyColorB = 1; return p; }
+}
+const sdk = {
+  SkinParams: class {}, FaceParams: class {}, SnapBeautyEngine: class {},
+  EyeMakeupParams, LowLightParams, StudioLightingParams, ChromaKeyParams
+};
 const api = fs.readFileSync(path.join(installed, 'src/main/ets/SnapBeautyEngine.d.ets'), 'utf8');
 for (const member of ['SnapBeautyEngine', 'SkinParams', 'FaceParams', 'setMakeup', 'setFilter', 'setLipstick', 'attach', 'release']) {
   check(api.includes(member), `Published SDK declaration: ${member}`);
@@ -32,7 +60,7 @@ check(fs.existsSync(path.join(installed, 'ets/modules.abc')), 'compiled SDK byte
 let persisted = '{}';
 const preferences = { getPreferencesSync: () => ({ getSync: () => persisted,
   putSync: (_, value) => { persisted = value; }, flush: () => Promise.resolve() }) };
-const { EffectSettings, SKIN, FACE, filterLabel } = load(path.join(root, 'entry/src/main/ets/model/EffectSettings.ets'), {
+const { EffectSettings, SKIN, FACE, TABS, filterLabel } = load(path.join(root, 'entry/src/main/ets/model/EffectSettings.ets'), {
   '@snapbeauty/core': sdk, '@ohos.data.preferences': { default: preferences }
 });
 const assets = path.join(installed, 'src/main/resources/rawfile/engine');
@@ -45,8 +73,9 @@ const filterIds = Object.keys(JSON.parse(fs.readFileSync(path.join(assets, 'snap
   .concat(JSON.parse(fs.readFileSync(path.join(hostAssets, 'host-filters/index.json'))).filters.map(item => item.id)).sort();
 const settings = new EffectSettings();
 settings.initialize({}, catalog, filterIds);
-equal(SKIN.length, 11); equal(FACE.length, 25);
-equal([...SKIN.map(item => item.label)], ['磨皮', '美白', '红润', '锐化', '清晰', '祛斑痘', '亮眼', '美牙', '去黑眼圈', '去法令纹', '五官立体']);
+equal(SKIN.length, 12); equal(FACE.length, 25);
+equal(TABS.length, 12);
+equal([...SKIN.map(item => item.label)], ['磨皮', '美白', '红润', '卧蚕', '锐化', '清晰', '祛斑痘', '亮眼', '美牙', '去黑眼圈', '去法令纹', '五官立体']);
 equal([...FACE.map(item => item.label)], ['瘦脸', 'V 脸', '窄脸', '短脸', '小脸', '颧骨', '下颌骨', '大眼', '圆眼', '下巴', '额头', '瘦鼻', '嘴型', '唇厚', '眼睛高度', '开眼角', '眼睑下至', '眼距', '眼睛倾斜', '鼻长', '人中', '微笑嘴角', '眉高', '眉间距', '眉毛粗细']);
 equal(settings.filters.length, 28); equal(settings.makeups.length, 16);
 equal(settings.makeups[1].label, '晨曦'); equal(settings.filters[0].label, '原色');
@@ -58,24 +87,44 @@ equal(settings.makeupStrength, 0.6); equal(settings.filterStrength, 0.6); equal(
 const duplicated = new EffectSettings();
 duplicated.initialize({}, catalog, ['rose3', 'rose3', 'bright1']);
 equal([...duplicated.filters.map(item => item.id)], ['', 'bright1', 'rose3']);
-const engine = { skin: {}, face: {}, setMakeup(id, strength) { this.makeup = id; this.makeupStrength = strength; },
+const engine = {
+  skin: {}, face: {},
+  setMakeup(id, strength) { this.makeup = id; this.makeupStrength = strength; },
   setFilter(id, strength) { this.filter = id; this.filterStrength = strength; },
-  setLipstick(rgba, strength) { this.lipstick = rgba; this.lipstickStrength = strength; } };
+  setLipstick(rgba, strength) { this.lipstick = rgba; this.lipstickStrength = strength; },
+  setBlush(id, strength) { this.blush = id; this.blushStrength = strength; },
+  setEyebrow(id, strength) { this.eyebrow = id; this.eyebrowStrength = strength; },
+  setVirtualBackgroundBlur(strength) { this.bgBlur = strength; },
+  clearVirtualBackground() { this.bgBlur = 0; },
+};
 settings.apply(engine);
-equal(engine.maxFaces, 1); equal(engine.frameBudgetMs, 1000 / 30);
+equal(engine.maxFaces, 2); equal(engine.frameBudgetMs, 1000 / 30);
 equal(engine.makeup, catalog.makeup[0].key); equal(engine.filter, catalog.makeup[0].filter);
 settings.tab = 4; settings.select(1); settings.change(0.35); settings.apply(engine);
 equal([...engine.lipstick], [0.425, 0.135, 0.13, 0.78]); equal(engine.lipstickStrength, 0.35);
 settings.select(2); settings.change(0.8); settings.select(1); equal(settings.strength(), 0.35);
 settings.select(0); settings.apply(engine); equal(engine.lipstick, null); equal(engine.makeup, catalog.makeup[0].key);
+settings.tab = 5; settings.select(1); settings.apply(engine); equal(engine.blush, 'peach'); equal(engine.blushStrength, 0.5);
+settings.tab = 6; settings.select(1); settings.apply(engine); equal(engine.eyebrow, 'natural'); equal(engine.eyebrowStrength, 0.58);
+settings.tab = 7; settings.select(7); settings.apply(engine);
+equal(settings.sliderTitle(), '美瞳强度'); equal(engine.eyeMakeup.contactLensId, 'amber_brown'); equal(engine.eyeMakeup.strength, 0.75);
+settings.tab = 8; settings.select(1); settings.apply(engine); equal(engine.lowLightEnhance.enabled, true);
+settings.tab = 9; settings.select(1); settings.apply(engine); equal(engine.bgBlur, 0.7);
+settings.tab = 10; settings.select(1); settings.apply(engine); check(engine.studioLighting.fgLift > 0, 'studio lighting active');
+settings.tab = 11; settings.select(1); settings.apply(engine); equal(engine.chromaKey.enabled, true);
 settings.reset(); settings.apply(engine);
 const snapshot = () => JSON.parse(JSON.stringify({ skin: engine.skin, face: engine.face }));
 const baseline = snapshot();
-equal(baseline.skin.smoothing, 0.6 * 6, 'normalized smoothing scales to SDK 0–6');
-equal(baseline.skin.brightening, 0.48); equal(baseline.skin.rosiness, 0.1); equal(baseline.skin.sharpness, 0);
-equal(baseline.face.faceSlimming, 0.28); equal(baseline.face.faceVTaper, 0.22); equal(baseline.face.faceShrinking, 0.15);
-equal(baseline.face.cheekboneWidth, 0.15); equal(baseline.face.jawWidth, 0.18); equal(baseline.face.eyeScale, 0.18);
-equal(baseline.face.eyeRoundness, 0.10); equal(baseline.face.noseWidth, 0.14);
+equal(baseline.skin.smoothing, 0.65 * 6, 'normalized smoothing scales to SDK 0–6');
+equal(baseline.skin.brightening, 0.35); equal(baseline.skin.rosiness, 0.1); equal(baseline.skin.aegyoSal, 0.9); equal(baseline.skin.sharpness, 0.4);
+equal(baseline.face.faceSlimming, 0.18); equal(baseline.face.faceVTaper, 0.50); equal(baseline.face.faceShortening, 0.14);
+equal(baseline.face.faceShrinking, 0); equal(baseline.face.cheekboneWidth, 0); equal(baseline.face.jawWidth, 0);
+equal(baseline.face.chinLength, 0.44); equal(baseline.face.eyeScale, 0.18); equal(baseline.face.eyeRoundness, 0.10); equal(baseline.face.noseWidth, 0.14);
+settings.applyGenderPreset(true); settings.apply(engine);
+equal(engine.skin.smoothing, 0.65 * 6); equal(engine.skin.brightening, 0.35); equal(engine.skin.aegyoSal, 0.4);
+equal(engine.face.faceSlimming, 0.14); equal(engine.face.faceVTaper, 0.36); equal(engine.face.faceShortening, 0.08);
+equal(engine.face.faceShrinking, 0); equal(engine.face.chinLength, 0.5);
+settings.applyGenderPreset(false); settings.apply(engine);
 // Each UI control must change only its corresponding public SDK property.
 for (const tab of [0, 1]) {
   settings.tab = tab;
@@ -87,7 +136,7 @@ for (const tab of [0, 1]) {
   }
 }
 settings.reset(); settings.tab = 1; settings.selected[1] = 9;
-settings.change(0.1); settings.resetItem(); equal(settings.strength(), 0.5, 'bidirectional neutral');
+settings.change(0.1); settings.resetItem(); equal(settings.strength(), 0.44, 'female chin restores to preset default');
 settings.change(Infinity); equal(settings.strength(), 0, 'nonfinite input clamped safely');
 settings.change(10); equal(settings.strength(), 1, 'upper bound');
 settings.tab = 2; settings.select(1);
@@ -98,15 +147,15 @@ settings.tab = 2; settings.select(0); equal(settings.filter, manual, 'removing m
 settings.select(1); settings.select(0); equal(settings.filter, '', 'removing makeup clears coupled LUT');
 settings.tab = 2; settings.select(3); settings.change(0.63); settings.front = false; settings.save();
 const restored = new EffectSettings(); restored.initialize({}, catalog, filterIds);
-equal(restored.skin[0], 0.6); equal(restored.skin[1], 0.48);
+equal(restored.skin[0], 0.65); equal(restored.skin[1], 0.35);
 equal(restored.makeup, catalog.makeup[0].key); equal(restored.filter, catalog.makeup[0].filter);
 equal(restored.makeupStrength, 0.6); equal(restored.front, false);
 persisted = '{broken'; const damaged = new EffectSettings(); damaged.initialize({}, catalog, filterIds);
-equal(damaged.skin[0], 0.6, 'damaged preferences fall back');
+equal(damaged.skin[0], 0.65, 'damaged preferences fall back');
 equal(damaged.makeup, catalog.makeup[0].key, 'damaged preferences still open the default makeup');
 persisted = '{"schema":1,"skin":[0.7,0.3,0.3,0.2,0,0,0,0,0,0,0],"makeup":"","filter":""}';
 const legacy = new EffectSettings(); legacy.initialize({}, catalog, filterIds);
-equal(legacy.skin[0], 0.6, 'older panel records use the Android defaults');
+equal(legacy.skin[0], 0.65, 'older panel records use the unified defaults');
 equal(legacy.makeup, catalog.makeup[0].key); equal(legacy.filter, catalog.makeup[0].filter);
 
 async function cameraChecks() {
