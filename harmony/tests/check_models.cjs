@@ -117,13 +117,13 @@ const snapshot = () => JSON.parse(JSON.stringify({ skin: engine.skin, face: engi
 const baseline = snapshot();
 equal(baseline.skin.smoothing, 0.65 * 6, 'normalized smoothing scales to SDK 0–6');
 equal(baseline.skin.brightening, 0.35); equal(baseline.skin.rosiness, 0.1); equal(baseline.skin.aegyoSal, 0.9); equal(baseline.skin.sharpness, 0.4);
-equal(baseline.face.faceSlimming, 0.18); equal(baseline.face.faceVTaper, 0.22); equal(baseline.face.faceShortening, 0.14);
-equal(baseline.face.faceShrinking, 0); equal(baseline.face.cheekboneWidth, 0); equal(baseline.face.jawWidth, 0);
-equal(baseline.face.chinLength, 0.44); equal(baseline.face.eyeScale, 0.18); equal(baseline.face.eyeRoundness, 0.10); equal(baseline.face.noseWidth, 0.14);
+equal(baseline.face.faceSlimming, 0.28); equal(baseline.face.faceVTaper, 0.22); equal(baseline.face.faceShortening, 0);
+equal(baseline.face.faceShrinking, 0.15); equal(baseline.face.cheekboneWidth, 0.15); equal(baseline.face.jawWidth, 0.18);
+equal(baseline.face.chinLength, 0.5); equal(baseline.face.eyeScale, 0.18); equal(baseline.face.eyeRoundness, 0.10); equal(baseline.face.noseWidth, 0.14);
 settings.applyGenderPreset(true); settings.apply(engine);
 equal(engine.skin.smoothing, 0.65 * 6); equal(engine.skin.brightening, 0.35); equal(engine.skin.aegyoSal, 0.4);
-equal(engine.face.faceSlimming, 0.14); equal(engine.face.faceVTaper, 0.16); equal(engine.face.faceShortening, 0.08);
-equal(engine.face.faceShrinking, 0); equal(engine.face.chinLength, 0.5);
+equal(engine.face.faceSlimming, 0.24); equal(engine.face.faceVTaper, 0.16); equal(engine.face.faceShortening, 0);
+equal(engine.face.faceShrinking, 0.15); equal(engine.face.chinLength, 0.5);
 settings.applyGenderPreset(false); settings.apply(engine);
 // Each UI control must change only its corresponding public SDK property.
 for (const tab of [0, 1]) {
@@ -136,7 +136,7 @@ for (const tab of [0, 1]) {
   }
 }
 settings.reset(); settings.tab = 1; settings.selected[1] = 9;
-settings.change(0.1); settings.resetItem(); equal(settings.strength(), 0.44, 'female chin restores to preset default');
+settings.change(0.1); settings.resetItem(); equal(settings.strength(), 0.5, 'female chin restores to preset default');
 settings.change(Infinity); equal(settings.strength(), 0, 'nonfinite input clamped safely');
 settings.change(10); equal(settings.strength(), 1, 'upper bound');
 settings.tab = 2; settings.select(1);

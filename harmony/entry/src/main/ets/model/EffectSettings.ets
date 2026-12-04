@@ -79,11 +79,11 @@ export const CHROMA_KEYS: EffectOption[] = [
   new EffectOption('spill', '去溢色')
 ];
 
-// Unified 5-platform female/male presets (skin baseline + smooth oval face curve).
+// Unified 5-platform female/male presets.
 const DEFAULT_SKIN: number[] = [0.65, 0.35, 0.1, 0.9, 0.4, 0.12, 0.38, 0.28, 0, 0.45, 0.35, 0.28];
 const MALE_SKIN: number[] = [0.65, 0.35, 0.12, 0.4, 0.22, 0.06, 0.48, 0.28, 0, 0.55, 0.35, 0.18];
-const DEFAULT_FACE: number[] = [0.18, 0.22, 0, 0.14, 0, 0, 0, 0.18, 0.10, 0.44, 0.5, 0.14, 0.5, 0.5, 0.5, 0, 0, 0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5];
-const MALE_FACE: number[] = [0.14, 0.16, 0, 0.08, 0, 0, 0, 0.18, 0, 0.5, 0.5, 0.14, 0.5, 0.5, 0.5, 0, 0, 0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5];
+const DEFAULT_FACE: number[] = [0.28, 0.22, 0, 0, 0.15, 0.15, 0.18, 0.18, 0.10, 0.5, 0.5, 0.14, 0.5, 0.5, 0.5, 0, 0, 0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5];
+const MALE_FACE: number[] = [0.24, 0.16, 0, 0, 0.15, 0, 0, 0.18, 0, 0.5, 0.5, 0.14, 0.5, 0.5, 0.5, 0, 0, 0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5];
 const SETTINGS_SCHEMA: number = 3;
 
 function seriesName(family: string): string {
