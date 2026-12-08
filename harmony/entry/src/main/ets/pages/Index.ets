@@ -1,9 +1,11 @@
 import common from '@ohos.app.ability.common';
 import fs from '@ohos.file.fs';
-import { SnapBeautyEngine } from '@snapbeauty/core';
+import promptAction from '@ohos.promptAction';
+import { SnapBeautyEngine, FaceAnchor, HandAnchor } from '@snapbeauty/core';
 import { installDemoAssets } from '../model/MakeupAssets';
 import { CameraPreview } from '../model/CameraPreview';
-import { EffectOption, EffectSettings, TABS } from '../model/EffectSettings';
+import { BACKGROUNDS, EffectOption, EffectSettings, TABS } from '../model/EffectSettings';
+import { gestureLabel, StickerAssetManager } from '../model/StickerAssets';
 
 interface FilterCatalog { inputScale: Record<string, number>; }
 interface HostFilter { id: string; file: string; width: number; height: number; }
@@ -13,6 +15,8 @@ interface HostFilterIndex { schema: number; filters: HostFilter[]; }
 @Component
 struct Index {
   @StorageLink('sampleForeground') @Watch('foregroundChanged') foreground: boolean = true;
+  @StorageProp('safeTopPx') safeTopPx: number = 0;
+  @StorageProp('safeBottomPx') safeBottomPx: number = 0;
   @State message: string = '正在校验美颜资源…';
   @State ready: boolean = false;
   @State tab: number = 0;
@@ -24,24 +28,38 @@ struct Index {
   @State malePreset: boolean = false;
   @State scene: boolean = false;
   @State original: boolean = false;
+  @State anchorHud: boolean = false;
+  @State pendingId: string = '';
+  @State pendingTitle: string = '';
+  @State downloadTick: number = 0;
+  @State showFaceSettings: boolean = false;
+  @State maxFaces: number = 2;
+  @State frameBudgetMs: number = 1000 / 30;
   private controller: XComponentController = new XComponentController();
   private engine: SnapBeautyEngine = new SnapBeautyEngine();
   private settings: EffectSettings = new EffectSettings();
+  private stickerAssets: StickerAssetManager = new StickerAssetManager();
   private camera: CameraPreview | undefined;
+  private hostContext: common.UIAbilityContext | undefined;
   private root: string = '';
   private surface: string = '';
   private visible: boolean = false;
   private disposed: boolean = false;
+  private statusTimer: number = -1;
+  private faceHudText: string = '';
+  private handHudText: string = '';
+  private anchorListenersBound: boolean = false;
+  private lastProgressBucket: number = -1;
 
   aboutToAppear(): void {
     const context = getContext(this) as common.UIAbilityContext;
+    this.hostContext = context;
     this.camera = new CameraPreview(context, this.engine, (message: string) => { if (!this.disposed) { this.message = message; } });
-    installDemoAssets(context).then((assets) => {
+    Promise.all([installDemoAssets(context), this.stickerAssets.initialize(context)]).then((results) => {
       if (this.disposed) { return; }
+      const assets = results[0];
       this.root = assets.root;
-      // Read the actual LUT list rather than the SDK demo's curated catalog subset.
       const filters = JSON.parse(fs.readTextSync(`${assets.root}/snapbeauty/luts/luts.json`)) as FilterCatalog;
-      // CC BY-SA host filters shipped with this app (host-filters/NOTICE.md), registered like built-in ones.
       const hostFilters = JSON.parse(fs.readTextSync(`${assets.root}/host-filters/index.json`)) as HostFilterIndex;
       for (const f of hostFilters.filters) {
         const file = fs.openSync(`${assets.root}/${f.file}`, fs.OpenMode.READ_ONLY);
@@ -52,36 +70,278 @@ struct Index {
         } finally { fs.closeSync(file); }
       }
       this.settings.initialize(context, assets.catalog,
-        Object.keys(filters.inputScale).concat(hostFilters.filters.map((f: HostFilter) => f.id)).sort());
+        Object.keys(filters.inputScale).concat(hostFilters.filters.map((f: HostFilter) => f.id)).sort(),
+        this.stickerAssets.specs());
+      const cachedHand = this.stickerAssets.cachedHandBundlePath();
+      if (cachedHand !== null) { this.settings.handBundlePath = cachedHand; }
       this.settings.apply(this.engine);
       this.ready = true;
       this.refresh();
       this.requestCamera();
+      this.startStatusTimer();
     }).catch((error: Error) => { this.message = `资源初始化失败：${error.message}`; });
   }
-  onPageShow(): void { this.visible = true; this.requestCamera(); }
-  onPageHide(): void { this.visible = false; this.clearOriginal(); this.requestCamera(); this.settings.save(); }
+  onPageShow(): void { this.visible = true; this.requestCamera(); this.startStatusTimer(); }
+  onPageHide(): void { this.visible = false; this.clearOriginal(); this.stopStatusTimer(); this.requestCamera(); this.settings.save(); }
   aboutToDisappear(): void {
-    this.disposed = true; this.visible = false; this.clearOriginal(); this.requestCamera(); this.settings.save();
+    this.disposed = true; this.visible = false; this.clearOriginal(); this.stopStatusTimer();
+    this.engine.setFaceAnchorListener(null);
+    this.engine.setHandAnchorListener(null);
+    this.requestCamera(); this.settings.save();
+  }
+  private startStatusTimer(): void {
+    if (this.statusTimer !== -1 || !this.ready || this.disposed) { return; }
+    this.statusTimer = setInterval(() => {
+      if (!this.scene || !this.visible || !this.ready || this.disposed) { return; }
+      try {
+        const prefixParts: string[] = [];
+        if (this.settings.anchorHud && this.faceHudText.length > 0) { prefixParts.push(this.faceHudText); }
+        if (this.settings.anchorHud && this.handHudText.length > 0) { prefixParts.push(this.handHudText); }
+        const prefix = prefixParts.length > 0 ? `${prefixParts.join(' · ')} · ` : '';
+        const faces = this.engine.faceDetected ? `人脸 ${this.engine.faceCount}/${this.settings.maxFaces}` : '将面部放入画面';
+        const cost = Math.round(this.engine.lastCostMs);
+        const nextMsg = `${prefix}${faces} · ${cost} ms`;
+        if (nextMsg !== this.message) { this.message = nextMsg; }
+      } catch (_) {}
+    }, 450);
+  }
+  private stopStatusTimer(): void {
+    if (this.statusTimer !== -1) { clearInterval(this.statusTimer); this.statusTimer = -1; }
   }
   private foregroundChanged(): void { if (!this.foreground) { this.clearOriginal(); } this.requestCamera(); }
   private requestCamera(): void {
+    this.settings.invalidateApplied();
     this.camera?.request(this.scene && this.visible && this.foreground && this.ready && !this.disposed,
       this.settings.front, this.surface, this.root);
   }
   private clearOriginal(): void { this.original = false; this.engine.setShowOriginal(false); }
-  private refresh(): void {
+  private syncAnchorListeners(): void {
+    if (!this.settings.anchorHud) {
+      if (!this.anchorListenersBound) { return; }
+      this.anchorListenersBound = false;
+      this.faceHudText = '';
+      this.handHudText = '';
+      this.engine.setFaceAnchorListener(null);
+      this.engine.setHandAnchorListener(null);
+      return;
+    }
+    if (this.anchorListenersBound) { return; }
+    this.anchorListenersBound = true;
+    this.engine.setFaceAnchorListener((anchors: FaceAnchor[]) => {
+      if (anchors.length === 0) { this.faceHudText = '无脸'; return; }
+      const f = anchors[0];
+      const flags: string[] = [];
+      if (f.mouthOpen) { flags.push('张嘴'); }
+      if (f.eyeBlink) { flags.push('眨眼'); }
+      if (f.headNod) { flags.push('点头'); }
+      this.faceHudText = `Y${Math.round(f.yaw)}°P${Math.round(f.pitch)}° ${flags.length > 0 ? flags.join('/') : '常态'}`;
+    });
+    this.engine.setHandAnchorListener((hands: HandAnchor[]) => {
+      if (hands.length === 0) { this.handHudText = '无手'; return; }
+      const h = hands[0];
+      const name = gestureLabel(h.gesture);
+      this.handHudText = name.length > 0 ? `${name} ${Math.round(h.gestureConfidence * 100)}%` : `手×${hands.length}`;
+    });
+  }
+  private refresh(bumpDownload: boolean = false): void {
     this.tab = this.settings.tab;
     this.options = this.settings.options();
     this.selected = this.settings.selected[this.tab];
     this.strength = this.settings.strength();
     this.bidirectional = this.options[this.selected]?.neutral === 0.5;
     this.malePreset = this.settings.malePreset;
+    this.anchorHud = this.settings.anchorHud;
+    this.maxFaces = this.settings.maxFaces;
+    this.frameBudgetMs = this.settings.frameBudgetMs;
+    this.updatePendingTitle();
+    if (bumpDownload) { this.downloadTick++; }
   }
-  private update(): void { this.settings.apply(this.engine); this.settings.save(); this.refresh(); }
+  private chipKey(item: EffectOption): string {
+    if (this.tab !== 8 && this.tab !== 9) { return `${this.tab}_${item.id}`; }
+    // Read downloadTick so ArkUI diffs only tabs 8/9 when a download state changes.
+    const tick = this.downloadTick;
+    if (item.id.length === 0) { return `${this.tab}_none`; }
+    if (item.id === 'anchor_hud') {
+      if (this.tab === 9) {
+        const hp = this.stickerAssets.handBundleProgress();
+        if (hp !== null) { return `${this.tab}_hud_dl_${hp}_${tick}`; }
+        return this.stickerAssets.isHandBundleReady() ? `${this.tab}_hud_ready` : `${this.tab}_hud_need`;
+      }
+      return `${this.tab}_hud`;
+    }
+    const pct = this.stickerAssets.downloadProgress(item.id);
+    if (pct !== null) { return `${this.tab}_${item.id}_dl_${pct}_${tick}`; }
+    return this.stickerAssets.isDownloaded(item.id)
+      ? `${this.tab}_${item.id}_ready`
+      : `${this.tab}_${item.id}_need`;
+  }
+  private updatePendingTitle(): void {
+    if (this.pendingId.length === 0) { this.pendingTitle = ''; return; }
+    const opt = this.options.find((item: EffectOption) => item.id === this.pendingId);
+    if (!opt) { this.pendingTitle = ''; return; }
+    const pct = this.pendingId === 'anchor_hud'
+      ? this.stickerAssets.handBundleProgress()
+      : this.stickerAssets.downloadProgress(this.pendingId);
+    this.pendingTitle = pct !== null ? `下载 ${opt.label} ${pct}%` : '';
+  }
+  private update(): void {
+    const cachedHand = this.stickerAssets.cachedHandBundlePath();
+    if (cachedHand !== null) { this.settings.handBundlePath = cachedHand; }
+    this.settings.apply(this.engine);
+    this.syncAnchorListeners();
+    this.settings.save();
+    this.refresh();
+  }
   private valueLabel(): string {
+    if (!this.settings.sliderEnabled()) { return '—'; }
     const value = Math.round(this.strength * 100 - (this.bidirectional ? 50 : 0));
     return `${this.bidirectional && value > 0 ? '+' : ''}${value}`;
+  }
+  private chipText(item: EffectOption): string {
+    if (this.tab !== 8 && this.tab !== 9) { return item.label; }
+    if (item.id.length === 0) { return item.label; }
+    if (item.id === 'anchor_hud') {
+      if (this.tab === 9) {
+        const hp = this.stickerAssets.handBundleProgress();
+        if (hp !== null) { return `${item.label} ${hp}%`; }
+        if (!this.stickerAssets.isHandBundleReady()) { return `${item.label} ↓`; }
+      }
+      return item.label;
+    }
+    const pct = this.stickerAssets.downloadProgress(item.id);
+    if (pct !== null) { return `${item.label} ${pct}%`; }
+    if (!this.stickerAssets.isDownloaded(item.id)) { return `${item.label} ↓`; }
+    return item.label;
+  }
+  private chipPicked(item: EffectOption, index: number): boolean {
+    if ((this.tab === 8 || this.tab === 9) && item.id === 'anchor_hud') { return this.anchorHud; }
+    return this.selected === index;
+  }
+  private chipDownloading(item: EffectOption): boolean {
+    if (this.tab !== 8 && this.tab !== 9) { return false; }
+    if (item.id === 'anchor_hud') { return this.tab === 9 && this.stickerAssets.handBundleProgress() !== null; }
+    if (item.id.length === 0) { return false; }
+    return this.stickerAssets.downloadProgress(item.id) !== null;
+  }
+  private handleOptionClick(item: EffectOption, index: number): void {
+    if (this.tab === 8 || this.tab === 9) {
+      if (item.id === 'anchor_hud') {
+        if (this.tab === 9 && !this.settings.anchorHud && !this.stickerAssets.isHandBundleReady()) {
+          this.pendingId = 'anchor_hud';
+          this.lastProgressBucket = -1;
+          this.refresh(true);
+          this.stickerAssets.downloadHandBundleForHud(
+            (pct: number) => {
+              const bucket = Math.floor(pct / 2);
+              if (bucket !== this.lastProgressBucket || pct === 0 || pct >= 99) {
+                this.lastProgressBucket = bucket;
+                this.refresh(true);
+              }
+            },
+            (path: string | null, err: string) => {
+              if (path !== null) {
+                this.settings.handBundlePath = path;
+                if (this.pendingId === 'anchor_hud') {
+                  this.pendingId = '';
+                  this.settings.anchorHud = true;
+                  this.update();
+                  this.downloadTick++;
+                  return;
+                }
+              } else if (this.pendingId === 'anchor_hud') {
+                this.pendingId = '';
+                promptAction.showToast({ message: `手势模型下载失败：${err}` });
+              }
+              this.refresh(true);
+            }
+          );
+          return;
+        }
+        this.settings.anchorHud = !this.settings.anchorHud;
+        this.update();
+        return;
+      }
+      if (item.id.length === 0) {
+        this.pendingId = '';
+        this.settings.setActiveSticker('', '');
+        this.update();
+        return;
+      }
+      if (this.stickerAssets.isDownloaded(item.id)) {
+        this.pendingId = '';
+        const localPath = this.stickerAssets.cachedPackPath(item.id) || '';
+        this.settings.setActiveSticker(item.id, localPath);
+        this.update();
+        return;
+      }
+      // On-demand download: do not activate sticker/gesture until download & SHA-256 verification succeed.
+      this.pendingId = item.id;
+      this.lastProgressBucket = -1;
+      this.refresh(true);
+      this.stickerAssets.downloadPack(
+        item.id,
+        (pct: number) => {
+          const bucket = Math.floor(pct / 2);
+          if (bucket !== this.lastProgressBucket || pct === 0 || pct >= 99) {
+            this.lastProgressBucket = bucket;
+            this.refresh(true);
+          }
+        },
+        (path: string | null, err: string) => {
+          if (path !== null) {
+            const hp = this.stickerAssets.cachedHandBundlePath();
+            if (hp !== null) { this.settings.handBundlePath = hp; }
+            if (this.pendingId === item.id) {
+              this.pendingId = '';
+              this.settings.setActiveSticker(item.id, path);
+              this.update();
+              this.downloadTick++;
+              return;
+            }
+          } else if (this.pendingId === item.id) {
+            this.pendingId = '';
+            promptAction.showToast({ message: `${item.label} 下载失败：${err}` });
+          }
+          this.refresh(true);
+        }
+      );
+      return;
+    }
+
+    if (this.tab === 11 && index >= 2 && this.hostContext) {
+      const bgKey = BACKGROUNDS[index]?.id || '';
+      this.settings.select(index);
+      this.refresh();
+      this.stickerAssets.loadBackgroundImage(this.hostContext, bgKey).then((decoded) => {
+        if (this.disposed || decoded === null) { return; }
+        this.settings.backgroundImage = decoded;
+        this.settings.backgroundImageKey = bgKey;
+        this.update();
+      });
+      return;
+    }
+
+    if (this.tab === 13 && (index === 1 || index === 2 || (index > 2 && this.settings.chromaMode.length === 0))) {
+      this.settings.select(index);
+      const bgIdx = this.settings.selected[11];
+      if (bgIdx >= 2 && this.hostContext) {
+        const bgKey = BACKGROUNDS[bgIdx]?.id || 'studio';
+        this.stickerAssets.loadBackgroundImage(this.hostContext, bgKey).then((decoded) => {
+          if (this.disposed) { return; }
+          if (decoded !== null) {
+            this.settings.backgroundImage = decoded;
+            this.settings.backgroundImageKey = bgKey;
+          }
+          this.update();
+        });
+        return;
+      }
+      this.update();
+      return;
+    }
+
+    this.settings.select(index);
+    this.update();
   }
 
   build() {
@@ -94,16 +354,17 @@ struct Index {
           Text('选一个场景，马上开始。').fontSize(15).fontColor('#A3ADA4').width('100%').margin({ bottom: 32 })
           Column({ space: 8 }) {
             Text('01  相机美颜').fontSize(18).fontWeight(FontWeight.Bold).fontColor('#DDFF9A').width('100%')
-            Text('本地预览 · 参数调节 · 原图对比').fontSize(12).fontColor('#A3ADA4').width('100%')
+            Text('本地预览 · 贴纸与手势 · 参数调节 · 原图对比').fontSize(12).fontColor('#A3ADA4').width('100%')
           }.width('100%').padding(20).backgroundColor('#202921').borderRadius(20)
             .onClick(() => { this.scene = true; this.requestCamera(); })
           Text('简单一点，自然一点。').fontSize(12).fontColor('#A3ADA4').width('100%').margin({ top: 30 })
-        }.justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Start).padding({ left: 24, right: 24 })
+        }.justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Start)
+          .padding({ left: 24, right: 24, top: px2vp(this.safeTopPx), bottom: px2vp(this.safeBottomPx) })
           .width('100%').height('100%')
       } else {
         Row({ space: 8 }) {
           Text('‹').fontSize(26).fontColor('#DDFF9A').width(24).onClick(() => {
-            this.clearOriginal(); this.scene = false; this.requestCamera();
+            this.clearOriginal(); this.scene = false; this.showFaceSettings = false; this.requestCamera();
           })
           Text('✦').fontSize(22).fontColor('#DDFF9A')
           Column({ space: 2 }) {
@@ -111,13 +372,13 @@ struct Index {
             Text('SAMPLES  /  相机体验').fontSize(9).fontColor('#A3ADA4')
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           Text('01').fontSize(11).fontColor('#DDFF9A')
-        }.width('100%').padding({ left: 14, right: 14, top: 6, bottom: 6 })
+        }.width('100%').padding({ left: 14, right: 14, top: px2vp(this.safeTopPx) + 6, bottom: 6 })
         Stack({ alignContent: Alignment.Bottom }) {
           XComponent({ id: 'camera-preview', type: XComponentType.SURFACE, controller: this.controller })
             .width('100%').height('100%')
             .onLoad(() => { this.surface = this.controller.getXComponentSurfaceId(); this.requestCamera(); })
             .onDestroy(() => { this.surface = ''; this.clearOriginal(); this.requestCamera(); })
-            .onClick(() => { this.clearOriginal(); this.panel = !this.panel; })
+            .onClick(() => { this.clearOriginal(); this.showFaceSettings = false; this.panel = !this.panel; })
           Column() {
             Row({ space: 6 }) {
               Text(this.original ? '正在查看原图' : this.message).fontSize(10).fontColor('#F2F4EC').maxLines(1)
@@ -128,18 +389,47 @@ struct Index {
                   .fontColor(!this.malePreset ? '#101311' : '#F2F4EC')
                   .padding({ left: 10, right: 10, top: 4, bottom: 4 })
                   .backgroundColor(!this.malePreset ? '#DDFF9A' : Color.Transparent).borderRadius(12)
-                  .onClick(() => { this.clearOriginal(); this.settings.applyGenderPreset(false); this.update(); })
+                  .onClick(() => { this.pendingId = ''; this.clearOriginal(); this.settings.applyGenderPreset(false); this.update(); })
                 Text('男生').fontSize(11).fontWeight(this.malePreset ? FontWeight.Bold : FontWeight.Normal)
                   .fontColor(this.malePreset ? '#101311' : '#F2F4EC')
                   .padding({ left: 10, right: 10, top: 4, bottom: 4 })
                   .backgroundColor(this.malePreset ? '#DDFF9A' : Color.Transparent).borderRadius(12)
-                  .onClick(() => { this.clearOriginal(); this.settings.applyGenderPreset(true); this.update(); })
+                  .onClick(() => { this.pendingId = ''; this.clearOriginal(); this.settings.applyGenderPreset(true); this.update(); })
               }.padding(3).backgroundColor('#99101311').borderRadius(15)
               Button('翻转').fontSize(11).fontColor('#F2F4EC').backgroundColor('#99101311').height(28)
                 .padding({ left: 10, right: 10 }).enabled(this.ready)
                 .onClick(() => { this.clearOriginal(); this.settings.front = !this.settings.front; this.settings.save(); this.requestCamera(); })
             }.width('100%').padding({ left: 12, right: 12, top: 10 })
             Blank()
+            if (this.showFaceSettings) {
+              Column({ space: 10 }) {
+                Row() {
+                  Text('人脸设置').fontSize(13).fontWeight(FontWeight.Bold).fontColor('#F2F4EC')
+                  Blank()
+                  Text('完成').fontSize(12).fontColor('#DDFF9A').onClick(() => { this.showFaceSettings = false; })
+                }.width('100%')
+                Row({ space: 6 }) {
+                  Text('最多人脸').fontSize(11).fontColor('#A3ADA4').width(56)
+                  ForEach([1, 2, 3, 4], (n: number) => {
+                    Text(`${n} 人`).fontSize(11)
+                      .fontColor(this.maxFaces === n ? '#101311' : '#F2F4EC')
+                      .backgroundColor(this.maxFaces === n ? '#DDFF9A' : '#7A262D28')
+                      .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(12)
+                      .onClick(() => { this.settings.maxFaces = n; this.update(); })
+                  })
+                }.width('100%')
+                Row({ space: 6 }) {
+                  Text('帧预算').fontSize(11).fontColor('#A3ADA4').width(56)
+                  ForEach([16.67, 33.33, 66.67, 0], (ms: number) => {
+                    Text(ms === 0 ? '不限' : `${ms.toFixed(1)}ms`).fontSize(10)
+                      .fontColor(Math.abs(this.frameBudgetMs - ms) < 0.5 ? '#101311' : '#F2F4EC')
+                      .backgroundColor(Math.abs(this.frameBudgetMs - ms) < 0.5 ? '#DDFF9A' : '#7A262D28')
+                      .padding({ left: 8, right: 8, top: 5, bottom: 5 }).borderRadius(12)
+                      .onClick(() => { this.settings.frameBudgetMs = ms; this.update(); })
+                  })
+                }.width('100%')
+              }.width('92%').padding(14).margin({ bottom: 8 }).backgroundColor('#E0141A15').borderRadius(16)
+            }
             Row({ space: 8 }) {
               Blank()
               if (this.ready) {
@@ -149,7 +439,7 @@ struct Index {
               }
               Button('重置').fontSize(11).fontColor('#F2F4EC').backgroundColor('#99101311').height(28)
                 .padding({ left: 12, right: 12 })
-                .onClick(() => { this.clearOriginal(); this.settings.reset(); this.update(); })
+                .onClick(() => { this.pendingId = ''; this.clearOriginal(); this.settings.reset(); this.update(); })
               Button(this.original ? '正在查看原图' : '按住对比原图').fontSize(11).fontWeight(FontWeight.Bold)
                 .fontColor('#101311').backgroundColor('#D9DDFF9A').height(28).padding({ left: 12, right: 12 })
                 .onTouch((event: TouchEvent) => {
@@ -169,13 +459,21 @@ struct Index {
               }))
               if (this.panel && this.ready) {
                 Row({ space: 6 }) {
-                  Text(this.settings.sliderTitle())
+                  Text(this.settings.sliderTitle(this.pendingTitle))
                     .fontSize(11).fontColor('#F2F4EC').maxLines(1)
                   Slider({ value: this.strength * 100, min: 0, max: 100, step: 1 })
                     .layoutWeight(1).height(28).selectedColor('#DDFF9A').enabled(this.settings.sliderEnabled())
-                    .onChange((value: number) => { this.settings.change(value / 100); this.update(); })
+                    .onChange((value: number, mode: SliderChangeMode) => {
+                      const unitVal = value / 100;
+                      this.strength = unitVal;
+                      this.settings.change(unitVal);
+                      this.settings.applyActiveTab(this.engine);
+                      if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                        this.settings.save();
+                      }
+                    })
                   Text(this.valueLabel()).fontSize(12).fontColor('#DDFF9A').width(30).textAlign(TextAlign.End)
-                  if (this.tab < 2 || (this.tab === 11 && this.settings.sliderEnabled())) {
+                  if (this.tab < 2 || (this.tab === 13 && this.settings.sliderEnabled())) {
                     Text('恢复').fontSize(10).fontColor('#A3ADA4').padding({ left: 4, right: 2 })
                       .onClick(() => { this.settings.resetItem(); this.update(); })
                   }
@@ -183,25 +481,33 @@ struct Index {
                 Scroll() {
                   Row({ space: 5 }) {
                     ForEach(this.options, (item: EffectOption, index: number) => {
-                      Text(item.label).fontSize(11).fontColor(this.selected === index ? '#101311' : '#F2F4EC')
+                      Text(this.chipText(item)).fontSize(11)
+                        .fontColor(this.chipPicked(item, index) ? '#101311' : '#F2F4EC')
                         .padding({ left: 11, right: 11, top: 6, bottom: 6 })
-                        .backgroundColor(this.selected === index ? '#DDFF9A' : '#7A262D28').borderRadius(14)
-                        .onClick(() => { this.settings.select(index); this.update(); })
-                    }, (item: EffectOption) => item.id)
+                        .backgroundColor(this.chipPicked(item, index) ? '#DDFF9A' : '#7A262D28')
+                        .border({ width: this.chipDownloading(item) && !this.chipPicked(item, index) ? 1 : 0, color: '#DDFF9A' })
+                        .borderRadius(14)
+                        .onClick(() => { this.handleOptionClick(item, index); })
+                    }, (item: EffectOption) => this.chipKey(item))
                   }
                 }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').height(36)
-                Scroll() {
-                  Row({ space: 14 }) {
-                    ForEach(TABS, (title: string, index: number) => {
-                      Text(title).fontSize(13).fontWeight(this.tab === index ? FontWeight.Bold : FontWeight.Normal)
-                        .fontColor(this.tab === index ? '#DDFF9A' : '#A3ADA4').textAlign(TextAlign.Center)
-                        .height(34).padding({ left: 4, right: 4 })
-                        .onClick(() => { this.settings.tab = index; this.refresh(); })
-                    })
-                  }
-                }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').padding({ bottom: 6 })
+                Row({ space: 6 }) {
+                  Scroll() {
+                    Row({ space: 12 }) {
+                      ForEach(TABS, (title: string, index: number) => {
+                        Text(title).fontSize(13).fontWeight(this.tab === index ? FontWeight.Bold : FontWeight.Normal)
+                          .fontColor(this.tab === index ? '#DDFF9A' : '#A3ADA4').textAlign(TextAlign.Center)
+                          .height(34).padding({ left: 4, right: 4 })
+                          .onClick(() => { this.settings.tab = index; this.refresh(); })
+                      })
+                    }
+                  }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).layoutWeight(1)
+                  Text('人脸设置').fontSize(10).fontColor('#DDFF9A')
+                    .padding({ left: 8, right: 8, top: 5, bottom: 5 }).backgroundColor('#802B332D').borderRadius(12)
+                    .onClick(() => { this.showFaceSettings = !this.showFaceSettings; })
+                }.width('100%').padding({ bottom: 6 })
               }
-            }.width('100%').padding({ left: 14, right: 14 }).backgroundColor('#A8101411')
+            }.width('100%').padding({ left: 14, right: 14, bottom: px2vp(this.safeBottomPx) }).backgroundColor('#A8101411')
               .borderRadius({ topLeft: 20, topRight: 20 })
           }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent)
         }.width('100%').layoutWeight(1)

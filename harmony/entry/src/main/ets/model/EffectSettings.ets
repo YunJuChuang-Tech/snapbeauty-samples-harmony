@@ -4,6 +4,7 @@ import {
 } from '@snapbeauty/core';
 import preferences from '@ohos.data.preferences';
 import common from '@ohos.app.ability.common';
+import { DecodedBgImage, StickerPackSpec } from './StickerAssets';
 
 export class EffectOption {
   id: string;
@@ -14,7 +15,7 @@ export class EffectOption {
   }
 }
 export const TABS: string[] = [
-  '美肤', '美型', '妆容', '滤镜', '口红', '腮红', '眉毛', '眼妆', '暗光', '背景', '追光', '绿幕'
+  '美肤', '美型', '妆容', '滤镜', '口红', '腮红', '眉毛', '眼妆', '贴纸', '手势', '暗光', '背景', '追光', '绿幕'
 ];
 export const SKIN: EffectOption[] = [
   new EffectOption('smoothing', '磨皮'), new EffectOption('brightening', '美白'),
@@ -67,7 +68,8 @@ export const LOW_LIGHTS: EffectOption[] = [
   new EffectOption('night', '夜播增强'), new EffectOption('backlit', '逆光补光')
 ];
 export const BACKGROUNDS: EffectOption[] = [
-  new EffectOption('', '关闭'), new EffectOption('blur', '背景虚化')
+  new EffectOption('', '关闭'), new EffectOption('blur', '背景虚化'),
+  new EffectOption('office', '办公室'), new EffectOption('studio', '影棚'), new EffectOption('lounge', '客厅')
 ];
 export const STUDIO_LIGHTS: EffectOption[] = [
   new EffectOption('', '关闭'), new EffectOption('studio_key', '影棚'),
@@ -79,12 +81,12 @@ export const CHROMA_KEYS: EffectOption[] = [
   new EffectOption('spill', '去溢色')
 ];
 
-// Unified 5-platform female/male presets.
+// Unified 5-platform female/male presets (unchanged).
 const DEFAULT_SKIN: number[] = [0.65, 0.35, 0.1, 0.9, 0.4, 0.12, 0.38, 0.28, 0, 0.45, 0.35, 0.28];
 const MALE_SKIN: number[] = [0.65, 0.35, 0.12, 0.4, 0.22, 0.06, 0.48, 0.28, 0, 0.55, 0.35, 0.18];
 const DEFAULT_FACE: number[] = [0.28, 0.22, 0, 0, 0.15, 0.15, 0.18, 0.18, 0.10, 0.5, 0.5, 0.14, 0.5, 0.5, 0.5, 0, 0, 0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5];
 const MALE_FACE: number[] = [0.24, 0.16, 0, 0, 0.15, 0, 0, 0.18, 0, 0.5, 0.5, 0.14, 0.5, 0.5, 0.5, 0, 0, 0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5];
-const SETTINGS_SCHEMA: number = 3;
+const SETTINGS_SCHEMA: number = 4;
 
 function seriesName(family: string): string {
   if (family === 'bright') { return '明亮'; }
@@ -99,7 +101,6 @@ function seriesName(family: string): string {
   if (family === 'natural') { return '自然'; }
   return '';
 }
-/** Same visible names as the Android sample: series plus the numeric suffix, never the raw LUT id. */
 export function filterLabel(key: string): string {
   let end = key.length;
   while (end > 0 && key.charCodeAt(end - 1) >= 48 && key.charCodeAt(end - 1) <= 57) { end--; }
@@ -124,6 +125,8 @@ export class EffectSettings {
   face: number[] = DEFAULT_FACE.slice();
   filters: EffectOption[] = [new EffectOption('', '原色')];
   makeups: EffectOption[] = [new EffectOption('', '无妆')];
+  stickers: EffectOption[] = [new EffectOption('', '关闭'), new EffectOption('anchor_hud', '锚点 HUD')];
+  gestures: EffectOption[] = [new EffectOption('', '关闭'), new EffectOption('anchor_hud', '手势 HUD')];
   filter: string = '';
   filterStrength: number = 0.6;
   makeup: string = '';
@@ -131,23 +134,35 @@ export class EffectSettings {
   coupled: boolean = false;
   front: boolean = true;
   tab: number = 0;
-  selected: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  selected: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   lipstickLevels: number[] = [0.6, 0.6, 0.6, 0.6, 0.6, 0.6];
   blushStrength: number = 0.50;
   eyebrowStrength: number = 0.58;
   eyeMakeupStrength: number = 0.75;
+  stickerId: string = '';
+  stickerPath: string = '';
+  handBundlePath: string = '';
+  anchorHud: boolean = false;
   lowLightStrength: number = 1.0;
   backgroundBlur: number = 0.70;
+  backgroundImage: DecodedBgImage | null = null;
+  backgroundImageKey: string = '';
   studioStrength: number = 1.0;
   chromaMode: string = '';
   chromaSimilarity: number = 0.40;
   chromaSmoothness: number = 0.10;
   chromaSpill: number = 0.35;
+  maxFaces: number = 2;
+  frameBudgetMs: number = 1000 / 30;
   malePreset: boolean = false;
   private catalog: Catalog | undefined;
   private store: preferences.Preferences | undefined;
+  private appliedStickerPath: string = '';
+  private appliedHandBundlePath: string = '';
+  private appliedBgKey: string = '';
+  private appliedBgBlur: number = -1;
 
-  initialize(context: common.UIAbilityContext, catalog: Catalog, filterIds: string[]): void {
+  initialize(context: common.UIAbilityContext, catalog: Catalog, filterIds: string[], specs: StickerPackSpec[]): void {
     this.catalog = catalog;
     const filterKeys: string[] = [];
     for (const id of filterIds) {
@@ -157,13 +172,23 @@ export class EffectSettings {
     this.filters = [new EffectOption('', '原色')].concat(filterKeys.map((id: string) => new EffectOption(id, filterLabel(id))));
     this.makeups = [new EffectOption('', '无妆')].concat(catalog.makeup.map((row) =>
       new EffectOption(row.key, row.label.length > 0 ? row.label : row.key)));
+    const faceStickers: EffectOption[] = [new EffectOption('', '关闭')];
+    const gestureStickers: EffectOption[] = [new EffectOption('', '关闭')];
+    for (const s of specs) {
+      const opt = new EffectOption(s.id, s.name);
+      if (s.isGesture) { gestureStickers.push(opt); } else { faceStickers.push(opt); }
+    }
+    faceStickers.push(new EffectOption('anchor_hud', '锚点 HUD'));
+    gestureStickers.push(new EffectOption('anchor_hud', '手势 HUD'));
+    this.stickers = faceStickers;
+    this.gestures = gestureStickers;
+
     this.useAndroidDefaults();
     this.store = preferences.getPreferencesSync(context, { name: 'camera-effects-v1' });
     try {
       const saved = JSON.parse(this.store.getSync('settings', '{}') as string) as SavedSettings;
       if (saved.schema !== SETTINGS_SCHEMA) { return; }
       this.front = saved.front !== false;
-      // Each entry starts with the unified effect defaults; keep the saved camera choice.
       this.useAndroidDefaults();
     } catch (_) { /* Invalid or older preferences keep safe defaults. */ }
   }
@@ -178,15 +203,17 @@ export class EffectSettings {
       case 5: return BLUSHES;
       case 6: return EYEBROWS;
       case 7: return EYE_MAKEUPS;
-      case 8: return LOW_LIGHTS;
-      case 9: return BACKGROUNDS;
-      case 10: return STUDIO_LIGHTS;
-      case 11: return CHROMA_KEYS;
+      case 8: return this.stickers;
+      case 9: return this.gestures;
+      case 10: return LOW_LIGHTS;
+      case 11: return BACKGROUNDS;
+      case 12: return STUDIO_LIGHTS;
+      case 13: return CHROMA_KEYS;
       default: return SKIN;
     }
   }
 
-  sliderTitle(): string {
+  sliderTitle(pendingLabel: string = ''): string {
     switch (this.tab) {
       case 2: return '妆容浓度';
       case 3: return '滤镜';
@@ -197,11 +224,13 @@ export class EffectSettings {
         const key = EYE_MAKEUPS[this.selected[7]]?.id || '';
         return key.startsWith('lens:') ? '美瞳强度' : '眼妆强度';
       }
-      case 8: return '暗光强度';
-      case 9: return '虚化强度';
-      case 10: return '追光强度';
-      case 11: {
-        const idx = this.selected[11];
+      case 8: return pendingLabel.length > 0 ? pendingLabel : '2D 贴纸';
+      case 9: return pendingLabel.length > 0 ? pendingLabel : '手势特效';
+      case 10: return '暗光强度';
+      case 11: return this.selected[11] === 1 ? '虚化强度' : '虚拟背景';
+      case 12: return '追光强度';
+      case 13: {
+        const idx = this.selected[13];
         if (idx === 1) { return '绿幕相似度'; }
         if (idx === 2) { return '蓝幕相似度'; }
         if (idx === 3) { return '边缘羽化'; }
@@ -214,8 +243,19 @@ export class EffectSettings {
 
   sliderEnabled(): boolean {
     if (this.tab < 2) { return true; }
-    if (this.tab === 11) { return this.chromaMode.length > 0 && this.selected[11] > 0; }
+    if (this.tab === 8 || this.tab === 9) { return false; }
+    if (this.tab === 11) { return this.selected[11] === 1; }
+    if (this.tab === 13) { return this.chromaMode.length > 0 && this.selected[13] > 0; }
     return this.selected[this.tab] > 0;
+  }
+
+  setActiveSticker(packId: string, localPath: string): void {
+    this.stickerId = packId;
+    this.stickerPath = localPath;
+    const sIdx = this.stickers.findIndex((o: EffectOption) => o.id === packId);
+    const gIdx = this.gestures.findIndex((o: EffectOption) => o.id === packId);
+    this.selected[8] = sIdx >= 0 ? sIdx : 0;
+    this.selected[9] = gIdx >= 0 ? gIdx : 0;
   }
 
   select(index: number): void {
@@ -231,10 +271,18 @@ export class EffectSettings {
       this.selected[3] = this.filters.findIndex((item: EffectOption) => item.id === this.filter);
     } else if (this.tab === 3) {
       this.filter = this.filters[index].id; this.coupled = false;
-    } else if (this.tab === 11) {
+    } else if (this.tab === 13) {
       if (index === 0) { this.chromaMode = ''; }
-      else if (index === 1) { this.chromaMode = 'green'; }
-      else if (index === 2) { this.chromaMode = 'blue'; }
+      else if (index === 1) {
+        this.chromaMode = 'green';
+        if (this.selected[11] === 0) { this.selected[11] = 3; }
+      } else if (index === 2) {
+        this.chromaMode = 'blue';
+        if (this.selected[11] === 0) { this.selected[11] = 3; }
+      } else if (this.chromaMode.length === 0) {
+        this.chromaMode = 'green';
+        if (this.selected[11] === 0) { this.selected[11] = 3; }
+      }
     }
   }
 
@@ -248,12 +296,12 @@ export class EffectSettings {
       case 5: return this.blushStrength;
       case 6: return this.eyebrowStrength;
       case 7: return this.eyeMakeupStrength;
-      case 8: return this.lowLightStrength;
-      case 9: return this.backgroundBlur;
-      case 10: return this.studioStrength;
-      case 11:
-        if (this.selected[11] === 3) { return this.chromaSmoothness; }
-        if (this.selected[11] === 4) { return this.chromaSpill; }
+      case 10: return this.lowLightStrength;
+      case 11: return this.backgroundBlur;
+      case 12: return this.studioStrength;
+      case 13:
+        if (this.selected[13] === 3) { return this.chromaSmoothness; }
+        if (this.selected[13] === 4) { return this.chromaSpill; }
         return this.chromaSimilarity;
       default: return 0;
     }
@@ -270,12 +318,12 @@ export class EffectSettings {
       case 5: this.blushStrength = v; break;
       case 6: this.eyebrowStrength = v; break;
       case 7: this.eyeMakeupStrength = v; break;
-      case 8: this.lowLightStrength = v; break;
-      case 9: this.backgroundBlur = v; break;
-      case 10: this.studioStrength = v; break;
-      case 11:
-        if (this.selected[11] === 3) { this.chromaSmoothness = v; }
-        else if (this.selected[11] === 4) { this.chromaSpill = v; }
+      case 10: this.lowLightStrength = v; break;
+      case 11: this.backgroundBlur = v; break;
+      case 12: this.studioStrength = v; break;
+      case 13:
+        if (this.selected[13] === 3) { this.chromaSmoothness = v; }
+        else if (this.selected[13] === 4) { this.chromaSpill = v; }
         else { this.chromaSimilarity = v; }
         break;
     }
@@ -288,9 +336,9 @@ export class EffectSettings {
     } else if (this.tab === 1) {
       const defaults = this.malePreset ? MALE_FACE : DEFAULT_FACE;
       this.change(defaults[this.selected[1]]);
-    } else if (this.tab === 11 && this.chromaMode.length > 0 && this.selected[11] > 0) {
-      if (this.selected[11] === 3) { this.chromaSmoothness = 0.10; }
-      else if (this.selected[11] === 4) { this.chromaSpill = 0.35; }
+    } else if (this.tab === 13 && this.chromaMode.length > 0 && this.selected[13] > 0) {
+      if (this.selected[13] === 3) { this.chromaSmoothness = 0.10; }
+      else if (this.selected[13] === 4) { this.chromaSpill = 0.35; }
       else { this.chromaSimilarity = 0.40; }
     } else {
       this.select(0);
@@ -302,6 +350,9 @@ export class EffectSettings {
     this.blushStrength = 0.50;
     this.eyebrowStrength = 0.58;
     this.eyeMakeupStrength = 0.75;
+    this.stickerId = '';
+    this.stickerPath = '';
+    this.anchorHud = false;
     this.lowLightStrength = 1.0;
     this.backgroundBlur = 0.70;
     this.studioStrength = 1.0;
@@ -314,7 +365,7 @@ export class EffectSettings {
       this.face = MALE_FACE.slice();
       this.makeup = ''; this.filter = ''; this.coupled = false;
       this.makeupStrength = 0.6; this.filterStrength = 0.0;
-      this.selected = [this.selected[0], this.selected[1], 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+      this.selected = [this.selected[0], this.selected[1], 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
       this.lipstickLevels = [0.6, 0.26, 0.6, 0.6, 0.6, 0.6];
     } else {
       this.useAndroidDefaults();
@@ -323,18 +374,20 @@ export class EffectSettings {
 
   reset(): void { this.applyGenderPreset(this.malePreset); }
 
-  /** Female first-open and full reset: balanced skin, smooth oval female shape, first makeup with paired filter at 60%. */
   private useAndroidDefaults(): void {
     this.malePreset = false;
     this.skin = DEFAULT_SKIN.slice();
     this.face = DEFAULT_FACE.slice();
     this.makeup = ''; this.filter = ''; this.coupled = false;
     this.makeupStrength = 0.6; this.filterStrength = 0.6;
-    this.selected = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    this.selected = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     this.lipstickLevels = [0.6, 0.6, 0.6, 0.6, 0.6, 0.6];
     this.blushStrength = 0.50;
     this.eyebrowStrength = 0.58;
     this.eyeMakeupStrength = 0.75;
+    this.stickerId = '';
+    this.stickerPath = '';
+    this.anchorHud = false;
     this.lowLightStrength = 1.0;
     this.backgroundBlur = 0.70;
     this.studioStrength = 1.0;
@@ -347,6 +400,130 @@ export class EffectSettings {
       this.tab = 2;
       this.select(1);
       this.tab = tab;
+    }
+  }
+
+  invalidateApplied(): void {
+    this.appliedStickerPath = '';
+    this.appliedHandBundlePath = '';
+    this.appliedBgKey = '';
+    this.appliedBgBlur = -1;
+  }
+
+  applyActiveTab(engine: SnapBeautyEngine): void {
+    switch (this.tab) {
+      case 0: {
+        const s = new SkinParams();
+        s.smoothing = this.skin[0] * 6; s.brightening = this.skin[1]; s.rosiness = this.skin[2];
+        s.aegyoSal = this.skin[3]; s.sharpness = this.skin[4]; s.texture = this.skin[5];
+        s.blemishRemoval = this.skin[6]; s.eyeBrightening = this.skin[7]; s.teethWhitening = this.skin[8];
+        s.undereyeBags = this.skin[9]; s.smileLines = this.skin[10]; s.faceContour = this.skin[11];
+        engine.skin = s;
+        return;
+      }
+      case 1: {
+        const f = new FaceParams();
+        f.faceSlimming = this.face[0]; f.faceVTaper = this.face[1]; f.faceNarrowing = this.face[2];
+        f.faceShortening = this.face[3]; f.faceShrinking = this.face[4]; f.cheekboneWidth = this.face[5];
+        f.jawWidth = this.face[6]; f.eyeScale = this.face[7]; f.eyeRoundness = this.face[8];
+        f.chinLength = this.face[9]; f.foreheadHeight = this.face[10]; f.noseWidth = this.face[11];
+        f.mouthSize = this.face[12]; f.lipFullness = this.face[13]; f.eyePosition = this.face[14];
+        f.eyeCornerOpening = this.face[15]; f.eyelidFold = this.face[16]; f.eyeDistance = this.face[17];
+        f.eyeTilt = this.face[18]; f.noseLength = this.face[19]; f.philtrumLength = this.face[20];
+        f.mouthCorners = this.face[21]; f.browPosition = this.face[22]; f.browDistance = this.face[23];
+        f.browThickness = this.face[24];
+        engine.face = f;
+        return;
+      }
+      case 2:
+        engine.setMakeup(this.makeup.length === 0 || this.makeupStrength <= 0 ? '' : this.makeup, this.makeupStrength);
+        if (this.coupled) { engine.setFilter(this.filter, this.filterStrength); }
+        return;
+      case 3:
+        engine.setFilter(this.filter, this.filterStrength);
+        return;
+      case 4: {
+        const lip = this.selected[4];
+        engine.setLipstick(lip > 0 ? LIP_COLORS[lip] : null, lip > 0 ? this.lipstickLevels[lip] : 0);
+        return;
+      }
+      case 5: {
+        const blushKey = BLUSHES[this.selected[5]]?.id || '';
+        engine.setBlush(blushKey.length > 0 ? blushKey : null, blushKey.length > 0 ? this.blushStrength : 0);
+        return;
+      }
+      case 6: {
+        const browKey = EYEBROWS[this.selected[6]]?.id || '';
+        engine.setEyebrow(browKey.length > 0 ? browKey : null, browKey.length > 0 ? this.eyebrowStrength : 0);
+        return;
+      }
+      case 7: {
+        const eyeKey = EYE_MAKEUPS[this.selected[7]]?.id || '';
+        if (eyeKey.length === 0 || this.eyeMakeupStrength <= 0) {
+          engine.eyeMakeup = EyeMakeupParams.off();
+        } else if (eyeKey.startsWith('lens:')) {
+          engine.eyeMakeup = EyeMakeupParams.contactLensOnly(eyeKey.substring(5), this.eyeMakeupStrength);
+        } else {
+          const em = new EyeMakeupParams();
+          em.id = eyeKey;
+          em.strength = this.eyeMakeupStrength;
+          engine.eyeMakeup = em;
+        }
+        return;
+      }
+      case 10: {
+        const llKey = LOW_LIGHTS[this.selected[10]]?.id || '';
+        if (llKey === 'auto') {
+          const ll = LowLightParams.auto(); ll.strength *= this.lowLightStrength; engine.lowLightEnhance = ll;
+        } else if (llKey === 'night') {
+          const ll = LowLightParams.night(); ll.strength *= this.lowLightStrength; engine.lowLightEnhance = ll;
+        } else if (llKey === 'backlit') {
+          const ll = LowLightParams.backlit(); ll.strength *= this.lowLightStrength; engine.lowLightEnhance = ll;
+        } else {
+          engine.lowLightEnhance = LowLightParams.off();
+        }
+        return;
+      }
+      case 11: {
+        const bgKey = BACKGROUNDS[this.selected[11]]?.id || '';
+        if (bgKey === 'blur' && (this.appliedBgKey !== 'blur' || Math.abs(this.appliedBgBlur - this.backgroundBlur) > 0.001)) {
+          engine.setVirtualBackgroundBlur(this.backgroundBlur);
+          this.appliedBgKey = 'blur';
+          this.appliedBgBlur = this.backgroundBlur;
+        }
+        return;
+      }
+      case 12: {
+        const slKey = STUDIO_LIGHTS[this.selected[12]]?.id || '';
+        if (slKey === 'studio_key' || slKey === 'cinematic_cool' || slKey === 'color_pop') {
+          const sl = slKey === 'studio_key' ? StudioLightingParams.studioKey()
+            : slKey === 'cinematic_cool' ? StudioLightingParams.cinematicCool()
+            : StudioLightingParams.colorPop();
+          sl.bgDim *= this.studioStrength;
+          sl.bgDesaturate *= this.studioStrength;
+          sl.bgWarmth *= this.studioStrength;
+          sl.fgLift *= this.studioStrength;
+          sl.rimLight *= this.studioStrength;
+          engine.studioLighting = sl;
+        } else {
+          engine.studioLighting = StudioLightingParams.off();
+        }
+        return;
+      }
+      case 13: {
+        if (this.chromaMode === 'green' || this.chromaMode === 'blue') {
+          const ck = this.chromaMode === 'blue' ? ChromaKeyParams.blueScreen() : ChromaKeyParams.greenScreen();
+          ck.similarity = this.chromaSimilarity;
+          ck.smoothness = this.chromaSmoothness;
+          ck.spill = this.chromaSpill;
+          engine.chromaKey = ck;
+        } else {
+          engine.chromaKey = ChromaKeyParams.off();
+        }
+        return;
+      }
+      default:
+        this.apply(engine);
     }
   }
 
@@ -367,8 +544,8 @@ export class EffectSettings {
     f.mouthCorners = this.face[21]; f.browPosition = this.face[22]; f.browDistance = this.face[23];
     f.browThickness = this.face[24];
     engine.skin = s; engine.face = f;
-    engine.maxFaces = 2;
-    engine.frameBudgetMs = 1000 / 30;
+    engine.maxFaces = this.maxFaces;
+    engine.frameBudgetMs = this.frameBudgetMs;
     engine.setMakeup(this.makeup.length === 0 || this.makeupStrength <= 0 ? '' : this.makeup, this.makeupStrength);
     engine.setFilter(this.filter, this.filterStrength);
     const lip = this.selected[4];
@@ -391,7 +568,17 @@ export class EffectSettings {
       engine.eyeMakeup = em;
     }
 
-    const llKey = LOW_LIGHTS[this.selected[8]]?.id || '';
+    if (this.handBundlePath.length > 0 && this.handBundlePath !== this.appliedHandBundlePath) {
+      engine.setHandBundle(this.handBundlePath);
+      this.appliedHandBundlePath = this.handBundlePath;
+    }
+    if (this.stickerPath !== this.appliedStickerPath) {
+      if (this.stickerPath.length > 0) { engine.setSticker(this.stickerPath); }
+      else { engine.clearSticker(); }
+      this.appliedStickerPath = this.stickerPath;
+    }
+
+    const llKey = LOW_LIGHTS[this.selected[10]]?.id || '';
     if (llKey === 'auto') {
       const ll = LowLightParams.auto(); ll.strength *= this.lowLightStrength; engine.lowLightEnhance = ll;
     } else if (llKey === 'night') {
@@ -402,14 +589,28 @@ export class EffectSettings {
       engine.lowLightEnhance = LowLightParams.off();
     }
 
-    const bgKey = BACKGROUNDS[this.selected[9]]?.id || '';
+    const bgKey = BACKGROUNDS[this.selected[11]]?.id || '';
     if (bgKey === 'blur') {
-      engine.setVirtualBackgroundBlur(this.backgroundBlur);
+      if (this.appliedBgKey !== 'blur' || Math.abs(this.appliedBgBlur - this.backgroundBlur) > 0.001) {
+        engine.setVirtualBackgroundBlur(this.backgroundBlur);
+        this.appliedBgKey = 'blur';
+        this.appliedBgBlur = this.backgroundBlur;
+      }
+    } else if (bgKey === 'office' || bgKey === 'studio' || bgKey === 'lounge') {
+      if (this.backgroundImage !== null && this.backgroundImageKey === bgKey && this.appliedBgKey !== bgKey) {
+        engine.setVirtualBackgroundImage(this.backgroundImage.rgba, this.backgroundImage.width, this.backgroundImage.height);
+        this.appliedBgKey = bgKey;
+        this.appliedBgBlur = -1;
+      }
     } else {
-      engine.clearVirtualBackground();
+      if (this.appliedBgKey !== '') {
+        engine.clearVirtualBackground();
+        this.appliedBgKey = '';
+        this.appliedBgBlur = -1;
+      }
     }
 
-    const slKey = STUDIO_LIGHTS[this.selected[10]]?.id || '';
+    const slKey = STUDIO_LIGHTS[this.selected[12]]?.id || '';
     if (slKey === 'studio_key' || slKey === 'cinematic_cool' || slKey === 'color_pop') {
       const sl = slKey === 'studio_key' ? StudioLightingParams.studioKey()
         : slKey === 'cinematic_cool' ? StudioLightingParams.cinematicCool()

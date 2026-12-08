@@ -68,7 +68,7 @@ def main():
     output = ROOT / 'entry/build/default/outputs/default/entry-default-unsigned.hap'
     with zipfile.ZipFile(output) as hap:
         names = hap.namelist()
-        if 'ets/modules.abc' not in names or not any(n.endswith('libsnapbeauty_demo.so') for n in names):
+        if 'ets/modules.abc' not in names or not any(n.endswith('libsnapbeauty.so') for n in names):
             raise SystemExit('HAP is missing bytecode or the SDK native library')
         prefix = 'resources/rawfile/engine/'
         manifest = json.loads(hap.read(prefix + 'asset-manifest.json'))
@@ -108,7 +108,7 @@ def main():
         module = json.loads(hap.read('module.json'))
         if module['app']['bundleName'] != 'ai.snapbeauty.samples':
             raise SystemExit('Unexpected bundle name')
-        library = hap.read('libs/arm64-v8a/libsnapbeauty_demo.so')
+        library = hap.read('libs/arm64-v8a/libsnapbeauty.so')
         if library[:4] != b'\x7fELF' or library[4] != 2 or int.from_bytes(library[18:20], 'little') != 183:
             raise SystemExit('Expected arm64 ELF native library')
     receipt = {'sdk': 'OpenHarmony 5.0.0.71/API12', 'hvigor': '5.7.0', 'signed': False,
