@@ -17,7 +17,7 @@
 
 ---
 
-> 鸿蒙 SDK 1.4.3 已在 OHPM 公开，可使用远程依赖或校验相同的本地 HAR。
+> 鸿蒙 SDK 1.4.5 已在 OHPM 公开，可使用远程依赖或校验相同的本地 HAR。
 
 ## 快速开始
 
@@ -29,7 +29,7 @@
 
 ### 依赖准备与安装
 
-在仓库根目录下执行准备脚本，从 OHPM 下载并校验 `@snapbeauty/core` 1.4.3 HAR，并自动准备宿主美妆资源：
+在仓库根目录下执行准备脚本，从 OHPM 下载并校验 `@snapbeauty/core` 1.4.5 HAR，并自动准备宿主美妆资源：
 
 ```powershell
 # 校验并准备 SDK 依赖与宿主美妆资源
@@ -40,7 +40,7 @@ cd harmony
 ohpm install
 ```
 
-也可使用 `python harmony/prepare.py --har C:/path/to/core-1.4.3.har` 校验已下载的公开 HAR。
+也可使用 `python harmony/prepare.py --har C:/path/to/core-1.4.5.har` 校验已下载的公开 HAR。
 
 ### 构建与运行
 
