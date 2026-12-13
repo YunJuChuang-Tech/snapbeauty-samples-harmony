@@ -79,6 +79,11 @@ struct Index {
       this.refresh();
       this.requestCamera();
       this.startStatusTimer();
+      this.stickerAssets.refreshManifest(false, (specs) => {
+        if (this.disposed) { return; }
+        this.settings.updateStickerSpecs(specs);
+        this.refresh(true);
+      });
     }).catch((error: Error) => { this.message = `资源初始化失败：${error.message}`; });
   }
   onPageShow(): void { this.visible = true; this.requestCamera(); this.startStatusTimer(); }
@@ -498,7 +503,17 @@ struct Index {
                         Text(title).fontSize(13).fontWeight(this.tab === index ? FontWeight.Bold : FontWeight.Normal)
                           .fontColor(this.tab === index ? '#DDFF9A' : '#A3ADA4').textAlign(TextAlign.Center)
                           .height(34).padding({ left: 4, right: 4 })
-                          .onClick(() => { this.settings.tab = index; this.refresh(); })
+                          .onClick(() => {
+                            this.settings.tab = index;
+                            this.refresh();
+                            if (index === 8 || index === 9) {
+                              this.stickerAssets.refreshManifest(false, (specs) => {
+                                if (this.disposed) { return; }
+                                this.settings.updateStickerSpecs(specs);
+                                this.refresh(true);
+                              });
+                            }
+                          })
                       })
                     }
                   }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).layoutWeight(1)

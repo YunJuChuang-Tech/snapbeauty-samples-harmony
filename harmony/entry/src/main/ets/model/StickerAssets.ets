@@ -42,6 +42,8 @@ interface RawPackEntry {
 }
 
 interface RawStickerManifest {
+  schema?: number;
+  manifestUrl?: string;
   packs?: RawPackEntry[];
 }
 
@@ -65,6 +67,8 @@ class PendingDownload {
 }
 
 const HAND_TASK_KEY: string = '__hand_bundle__';
+const DEFAULT_MANIFEST_URL: string = 'https://downloads.snapbeauty.cn/samples/stickers/v2/manifest.json';
+const MANIFEST_REFRESH_MIN_MS: number = 60_000;
 
 export function gestureLabel(gesture: number): string {
   switch (gesture) {
@@ -87,6 +91,10 @@ export function gestureLabel(gesture: number): string {
 
 export class StickerAssetManager {
   private specsList: StickerPackSpec[] = [];
+  private manifestUrl: string = DEFAULT_MANIFEST_URL;
+  private lastManifestText: string = '';
+  private lastManifestFetchMs: number = 0;
+  private manifestFetching: boolean = false;
   private handSpec: HandBundleSpec | undefined;
   private initialized: boolean = false;
   private cacheRoot: string = '';
@@ -97,19 +105,24 @@ export class StickerAssetManager {
   private cachedHandPath: string | null = null;
   private bgCache: Map<string, DecodedBgImage> = new Map();
 
-  async initialize(context: common.UIAbilityContext): Promise<void> {
-    if (this.initialized) { return; }
-    this.cacheRoot = context.cacheDir;
-    const manager = context.resourceManager;
-    const decoder = util.TextDecoder.create('utf-8');
+  private manifestCachePath(): string {
+    const dir = `${this.cacheRoot}/stickers-manifest-v1`;
+    this.ensureDir(dir);
+    return `${dir}/manifest.json`;
+  }
+
+  private parseManifestText(rawText: string): StickerPackSpec[] | null {
     try {
-      const raw = await manager.getRawFileContent('stickers/manifest.json');
-      const parsed = JSON.parse(decoder.decodeToString(raw)) as RawStickerManifest;
+      const parsed = JSON.parse(rawText) as RawStickerManifest;
+      if (parsed.schema !== undefined && parsed.schema !== 1) { return null; }
       const packs = parsed.packs || [];
+      if (packs.length === 0) { return null; }
       const list: StickerPackSpec[] = [];
+      const seen: Set<string> = new Set();
       for (const p of packs) {
         const id = p.id || '';
-        if (id.length === 0) { continue; }
+        if (id.length === 0 || seen.has(id)) { continue; }
+        seen.add(id);
         const cat = p.category || 'face';
         let isGesture = cat === 'gesture';
         if (!isGesture && p.triggers) {
@@ -128,9 +141,44 @@ export class StickerAssetManager {
           archiveBytes: p.archiveBytes || 0
         });
       }
-      this.specsList = list;
+      if (list.length === 0) { return null; }
+      if (parsed.manifestUrl && parsed.manifestUrl.startsWith('https://')) {
+        this.manifestUrl = parsed.manifestUrl;
+      }
+      return list;
     } catch (_) {
-      this.specsList = [];
+      return null;
+    }
+  }
+
+  async initialize(context: common.UIAbilityContext): Promise<void> {
+    if (this.initialized) { return; }
+    this.cacheRoot = context.cacheDir;
+    const manager = context.resourceManager;
+    const decoder = util.TextDecoder.create('utf-8');
+    let loaded = false;
+    try {
+      const cachePath = this.manifestCachePath();
+      if (fs.accessSync(cachePath)) {
+        const cachedText = fs.readTextSync(cachePath);
+        const parsed = this.parseManifestText(cachedText);
+        if (parsed !== null) {
+          this.specsList = parsed;
+          this.lastManifestText = cachedText;
+          loaded = true;
+        }
+      }
+    } catch (_) { /* Fallback to bundled manifest. */ }
+    if (!loaded) {
+      try {
+        const raw = await manager.getRawFileContent('stickers/manifest.json');
+        const bundledText = decoder.decodeToString(raw);
+        const parsed = this.parseManifestText(bundledText);
+        this.specsList = parsed !== null ? parsed : [];
+        this.lastManifestText = parsed !== null ? bundledText : '';
+      } catch (_) {
+        this.specsList = [];
+      }
     }
     try {
       const rawHand = await manager.getRawFileContent('hand/manifest.json');
@@ -149,6 +197,43 @@ export class StickerAssetManager {
     }
     this.refreshCacheIndex();
     this.initialized = true;
+  }
+
+  refreshManifest(force: boolean = false, onUpdated?: (specs: StickerPackSpec[]) => void): void {
+    if (!this.initialized || this.manifestFetching) { return; }
+    const now = Date.now();
+    if (!force && (now - this.lastManifestFetchMs) < MANIFEST_REFRESH_MIN_MS) { return; }
+    this.manifestFetching = true;
+    this.lastManifestFetchMs = now;
+    const req = http.createHttp();
+    req.request(this.manifestUrl, {
+      method: http.RequestMethod.GET,
+      connectTimeout: 8000,
+      readTimeout: 8000,
+      expectDataType: http.HttpDataType.STRING,
+      header: { 'Cache-Control': 'no-cache' }
+    }).then((res: http.HttpResponse) => {
+      if (res.responseCode !== 200 || typeof res.result !== 'string') { return; }
+      const body = res.result;
+      if (body.length === 0 || body.length > 512 * 1024 || body === this.lastManifestText) { return; }
+      const parsed = this.parseManifestText(body);
+      if (parsed === null) { return; }
+      try {
+        const target = this.manifestCachePath();
+        const tmp = `${target}.tmp`;
+        const f = fs.openSync(tmp, fs.OpenMode.CREATE | fs.OpenMode.TRUNC | fs.OpenMode.READ_WRITE);
+        try { fs.writeSync(f.fd, body); } finally { fs.closeSync(f); }
+        if (fs.accessSync(target)) { fs.unlinkSync(target); }
+        fs.renameSync(tmp, target);
+      } catch (_) { /* Keep in-memory update even if cache write fails. */ }
+      this.lastManifestText = body;
+      this.specsList = parsed;
+      this.refreshCacheIndex();
+      if (onUpdated) { onUpdated(this.specsList); }
+    }).catch(() => { /* Keep existing manifest offline. */ }).finally(() => {
+      this.manifestFetching = false;
+      try { req.destroy(); } catch (_) {}
+    });
   }
 
   private refreshCacheIndex(): void {

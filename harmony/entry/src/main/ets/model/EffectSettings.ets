@@ -162,7 +162,7 @@ export class EffectSettings {
   private appliedBgKey: string = '';
   private appliedBgBlur: number = -1;
 
-  initialize(context: common.UIAbilityContext, catalog: Catalog, filterIds: string[], specs: StickerPackSpec[]): void {
+  initialize(context: common.UIAbilityContext, catalog: Catalog, filterIds: string[], specs: StickerPackSpec[] = []): void {
     this.catalog = catalog;
     const filterKeys: string[] = [];
     for (const id of filterIds) {
@@ -174,7 +174,8 @@ export class EffectSettings {
       new EffectOption(row.key, row.label.length > 0 ? row.label : row.key)));
     const faceStickers: EffectOption[] = [new EffectOption('', '关闭')];
     const gestureStickers: EffectOption[] = [new EffectOption('', '关闭')];
-    for (const s of specs) {
+    const safeSpecs = specs || [];
+    for (const s of safeSpecs) {
       const opt = new EffectOption(s.id, s.name);
       if (s.isGesture) { gestureStickers.push(opt); } else { faceStickers.push(opt); }
     }
@@ -191,6 +192,23 @@ export class EffectSettings {
       this.front = saved.front !== false;
       this.useAndroidDefaults();
     } catch (_) { /* Invalid or older preferences keep safe defaults. */ }
+  }
+
+  updateStickerSpecs(specs: StickerPackSpec[]): void {
+    const faceStickers: EffectOption[] = [new EffectOption('', '关闭')];
+    const gestureStickers: EffectOption[] = [new EffectOption('', '关闭')];
+    for (const s of specs) {
+      const opt = new EffectOption(s.id, s.name);
+      if (s.isGesture) { gestureStickers.push(opt); } else { faceStickers.push(opt); }
+    }
+    faceStickers.push(new EffectOption('anchor_hud', '锚点 HUD'));
+    gestureStickers.push(new EffectOption('anchor_hud', '手势 HUD'));
+    this.stickers = faceStickers;
+    this.gestures = gestureStickers;
+    const sIdx = this.stickers.findIndex((o: EffectOption) => o.id === this.stickerId);
+    const gIdx = this.gestures.findIndex((o: EffectOption) => o.id === this.stickerId);
+    this.selected[8] = sIdx >= 0 ? sIdx : 0;
+    this.selected[9] = gIdx >= 0 ? gIdx : 0;
   }
 
   options(tab: number = this.tab): EffectOption[] {
