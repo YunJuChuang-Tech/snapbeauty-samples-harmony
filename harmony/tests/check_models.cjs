@@ -74,7 +74,7 @@ const filterIds = Object.keys(JSON.parse(fs.readFileSync(path.join(assets, 'snap
 const settings = new EffectSettings();
 settings.initialize({}, catalog, filterIds);
 equal(SKIN.length, 12); equal(FACE.length, 25);
-equal(TABS.length, 12);
+equal(TABS.length, 14);
 equal([...SKIN.map(item => item.label)], ['磨皮', '美白', '红润', '卧蚕', '锐化', '清晰', '祛斑痘', '亮眼', '美牙', '去黑眼圈', '去法令纹', '五官立体']);
 equal([...FACE.map(item => item.label)], ['瘦脸', 'V 脸', '窄脸', '短脸', '小脸', '颧骨', '下颌骨', '大眼', '圆眼', '下巴', '额头', '瘦鼻', '嘴型', '唇厚', '眼睛高度', '开眼角', '眼睑下至', '眼距', '眼睛倾斜', '鼻长', '人中', '微笑嘴角', '眉高', '眉间距', '眉毛粗细']);
 equal(settings.filters.length, 28); equal(settings.makeups.length, 16);
@@ -108,10 +108,10 @@ settings.tab = 5; settings.select(1); settings.apply(engine); equal(engine.blush
 settings.tab = 6; settings.select(1); settings.apply(engine); equal(engine.eyebrow, 'natural'); equal(engine.eyebrowStrength, 0.58);
 settings.tab = 7; settings.select(7); settings.apply(engine);
 equal(settings.sliderTitle(), '美瞳强度'); equal(engine.eyeMakeup.contactLensId, 'amber_brown'); equal(engine.eyeMakeup.strength, 0.75);
-settings.tab = 8; settings.select(1); settings.apply(engine); equal(engine.lowLightEnhance.enabled, true);
-settings.tab = 9; settings.select(1); settings.apply(engine); equal(engine.bgBlur, 0.7);
-settings.tab = 10; settings.select(1); settings.apply(engine); check(engine.studioLighting.fgLift > 0, 'studio lighting active');
-settings.tab = 11; settings.select(1); settings.apply(engine); equal(engine.chromaKey.enabled, true);
+settings.tab = 10; settings.select(1); settings.apply(engine); equal(engine.lowLightEnhance.enabled, true);
+settings.tab = 11; settings.select(1); settings.apply(engine); equal(engine.bgBlur, 0.7);
+settings.tab = 12; settings.select(1); settings.apply(engine); check(engine.studioLighting.fgLift > 0, 'studio lighting active');
+settings.tab = 13; settings.select(1); settings.apply(engine); equal(engine.chromaKey.enabled, true);
 settings.reset(); settings.apply(engine);
 const snapshot = () => JSON.parse(JSON.stringify({ skin: engine.skin, face: engine.face }));
 const baseline = snapshot();
