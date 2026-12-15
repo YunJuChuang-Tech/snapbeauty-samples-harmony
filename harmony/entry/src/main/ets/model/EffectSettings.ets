@@ -1,10 +1,11 @@
 import {
   SnapBeautyEngine, SkinParams, FaceParams, Catalog,
-  EyeMakeupParams, LowLightParams, StudioLightingParams, ChromaKeyParams
+  EyeMakeupParams, LowLightParams, StudioLightingParams, ChromaKeyParams, AvatarMode
 } from '@snapbeauty/core';
 import preferences from '@ohos.data.preferences';
 import common from '@ohos.app.ability.common';
 import { DecodedBgImage, StickerPackSpec } from './StickerAssets';
+import { AvatarPackSpec } from './AvatarAssets';
 
 export class EffectOption {
   id: string;
@@ -15,7 +16,7 @@ export class EffectOption {
   }
 }
 export const TABS: string[] = [
-  '美肤', '美型', '妆容', '滤镜', '口红', '腮红', '眉毛', '眼妆', '贴纸', '手势', '暗光', '背景', '追光', '绿幕'
+  '美肤', '美型', '妆容', '滤镜', '口红', '腮红', '眉毛', '眼妆', '贴纸', '手势', '暗光', '背景', '追光', '绿幕', '3D头像'
 ];
 export const SKIN: EffectOption[] = [
   new EffectOption('smoothing', '磨皮'), new EffectOption('brightening', '美白'),
@@ -127,6 +128,7 @@ export class EffectSettings {
   makeups: EffectOption[] = [new EffectOption('', '无妆')];
   stickers: EffectOption[] = [new EffectOption('', '关闭'), new EffectOption('anchor_hud', '锚点 HUD')];
   gestures: EffectOption[] = [new EffectOption('', '关闭'), new EffectOption('anchor_hud', '手势 HUD')];
+  avatars: EffectOption[] = [new EffectOption('', '关闭'), new EffectOption('hud_only', '52维数据')];
   filter: string = '';
   filterStrength: number = 0.6;
   makeup: string = '';
@@ -134,7 +136,7 @@ export class EffectSettings {
   coupled: boolean = false;
   front: boolean = true;
   tab: number = 0;
-  selected: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  selected: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   lipstickLevels: number[] = [0.6, 0.6, 0.6, 0.6, 0.6, 0.6];
   blushStrength: number = 0.50;
   eyebrowStrength: number = 0.58;
@@ -142,6 +144,10 @@ export class EffectSettings {
   stickerId: string = '';
   stickerPath: string = '';
   handBundlePath: string = '';
+  avatarId: string = '';
+  avatarPath: string = '';
+  avatarMode: AvatarMode = AvatarMode.REPLACE_BG;
+  blendshapeModelPath: string = '';
   anchorHud: boolean = false;
   lowLightStrength: number = 1.0;
   backgroundBlur: number = 0.70;
@@ -159,10 +165,13 @@ export class EffectSettings {
   private store: preferences.Preferences | undefined;
   private appliedStickerPath: string = '';
   private appliedHandBundlePath: string = '';
+  private appliedBlendshapeModelPath: string = '';
+  private appliedAvatarPath: string = '';
+  private appliedAvatarMode: AvatarMode = AvatarMode.OFF;
   private appliedBgKey: string = '';
   private appliedBgBlur: number = -1;
 
-  initialize(context: common.UIAbilityContext, catalog: Catalog, filterIds: string[], specs: StickerPackSpec[] = []): void {
+  initialize(context: common.UIAbilityContext, catalog: Catalog, filterIds: string[], specs: StickerPackSpec[] = [], avatarSpecs: AvatarPackSpec[] = []): void {
     this.catalog = catalog;
     const filterKeys: string[] = [];
     for (const id of filterIds) {
@@ -183,6 +192,7 @@ export class EffectSettings {
     gestureStickers.push(new EffectOption('anchor_hud', '手势 HUD'));
     this.stickers = faceStickers;
     this.gestures = gestureStickers;
+    this.updateAvatarSpecs(avatarSpecs || []);
 
     this.useAndroidDefaults();
     this.store = preferences.getPreferencesSync(context, { name: 'camera-effects-v1' });
@@ -211,6 +221,25 @@ export class EffectSettings {
     this.selected[9] = gIdx >= 0 ? gIdx : 0;
   }
 
+  updateAvatarSpecs(specs: AvatarPackSpec[]): void {
+    const list: EffectOption[] = [new EffectOption('', '关闭')];
+    for (const s of specs) {
+      list.push(new EffectOption(s.id, s.name));
+    }
+    list.push(new EffectOption('hud_only', '52维数据'));
+    this.avatars = list;
+    const aIdx = this.avatars.findIndex((o: EffectOption) => o.id === this.avatarId);
+    this.selected[14] = aIdx >= 0 ? aIdx : 0;
+  }
+
+  setActiveAvatar(packId: string, localPath: string, mode?: AvatarMode): void {
+    this.avatarId = packId;
+    this.avatarPath = packId === 'hud_only' ? '' : localPath;
+    if (mode !== undefined) { this.avatarMode = mode; }
+    const aIdx = this.avatars.findIndex((o: EffectOption) => o.id === packId);
+    this.selected[14] = aIdx >= 0 ? aIdx : 0;
+  }
+
   options(tab: number = this.tab): EffectOption[] {
     switch (tab) {
       case 0: return SKIN;
@@ -227,6 +256,7 @@ export class EffectSettings {
       case 11: return BACKGROUNDS;
       case 12: return STUDIO_LIGHTS;
       case 13: return CHROMA_KEYS;
+      case 14: return this.avatars;
       default: return SKIN;
     }
   }
@@ -255,13 +285,14 @@ export class EffectSettings {
         if (idx === 4) { return '去溢色'; }
         return '绿幕抠图';
       }
+      case 14: return pendingLabel.length > 0 ? pendingLabel : (this.avatarMode === AvatarMode.HEAD_OVERLAY ? '3D头像 · AR头套' : '3D头像 · 背景替换');
       default: return this.options()[this.selected[this.tab]]?.label || '强度';
     }
   }
 
   sliderEnabled(): boolean {
     if (this.tab < 2) { return true; }
-    if (this.tab === 8 || this.tab === 9) { return false; }
+    if (this.tab === 8 || this.tab === 9 || this.tab === 14) { return false; }
     if (this.tab === 11) { return this.selected[11] === 1; }
     if (this.tab === 13) { return this.chromaMode.length > 0 && this.selected[13] > 0; }
     return this.selected[this.tab] > 0;
@@ -370,6 +401,9 @@ export class EffectSettings {
     this.eyeMakeupStrength = 0.75;
     this.stickerId = '';
     this.stickerPath = '';
+    this.avatarId = '';
+    this.avatarPath = '';
+    this.avatarMode = AvatarMode.REPLACE_BG;
     this.anchorHud = false;
     this.lowLightStrength = 1.0;
     this.backgroundBlur = 0.70;
@@ -383,7 +417,7 @@ export class EffectSettings {
       this.face = MALE_FACE.slice();
       this.makeup = ''; this.filter = ''; this.coupled = false;
       this.makeupStrength = 0.6; this.filterStrength = 0.0;
-      this.selected = [this.selected[0], this.selected[1], 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      this.selected = [this.selected[0], this.selected[1], 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
       this.lipstickLevels = [0.6, 0.26, 0.6, 0.6, 0.6, 0.6];
     } else {
       this.useAndroidDefaults();
@@ -398,13 +432,16 @@ export class EffectSettings {
     this.face = DEFAULT_FACE.slice();
     this.makeup = ''; this.filter = ''; this.coupled = false;
     this.makeupStrength = 0.6; this.filterStrength = 0.6;
-    this.selected = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    this.selected = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     this.lipstickLevels = [0.6, 0.6, 0.6, 0.6, 0.6, 0.6];
     this.blushStrength = 0.50;
     this.eyebrowStrength = 0.58;
     this.eyeMakeupStrength = 0.75;
     this.stickerId = '';
     this.stickerPath = '';
+    this.avatarId = '';
+    this.avatarPath = '';
+    this.avatarMode = AvatarMode.REPLACE_BG;
     this.anchorHud = false;
     this.lowLightStrength = 1.0;
     this.backgroundBlur = 0.70;
@@ -424,6 +461,9 @@ export class EffectSettings {
   invalidateApplied(): void {
     this.appliedStickerPath = '';
     this.appliedHandBundlePath = '';
+    this.appliedBlendshapeModelPath = '';
+    this.appliedAvatarPath = '';
+    this.appliedAvatarMode = AvatarMode.OFF;
     this.appliedBgKey = '';
     this.appliedBgBlur = -1;
   }
@@ -594,6 +634,22 @@ export class EffectSettings {
       if (this.stickerPath.length > 0) { engine.setSticker(this.stickerPath); }
       else { engine.clearSticker(); }
       this.appliedStickerPath = this.stickerPath;
+    }
+
+    if (this.blendshapeModelPath.length > 0 && this.blendshapeModelPath !== this.appliedBlendshapeModelPath) {
+      engine.setBlendshapeModelPath(this.blendshapeModelPath);
+      this.appliedBlendshapeModelPath = this.blendshapeModelPath;
+    }
+    const desiredAvatarPath = this.avatarId.length > 0 && this.avatarId !== 'hud_only' ? this.avatarPath : '';
+    const desiredAvatarMode = desiredAvatarPath.length > 0 ? this.avatarMode : AvatarMode.OFF;
+    if (desiredAvatarPath !== this.appliedAvatarPath || desiredAvatarMode !== this.appliedAvatarMode) {
+      if (desiredAvatarPath.length > 0 && desiredAvatarMode !== AvatarMode.OFF) {
+        engine.setAvatarAsset(desiredAvatarPath, desiredAvatarMode);
+      } else {
+        engine.clearAvatar();
+      }
+      this.appliedAvatarPath = desiredAvatarPath;
+      this.appliedAvatarMode = desiredAvatarMode;
     }
 
     const llKey = LOW_LIGHTS[this.selected[10]]?.id || '';

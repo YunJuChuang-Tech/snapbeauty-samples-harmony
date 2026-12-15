@@ -48,12 +48,13 @@ class ChromaKeyParams {
   static greenScreen() { const p = new ChromaKeyParams(); p.enabled = true; return p; }
   static blueScreen() { const p = new ChromaKeyParams(); p.enabled = true; p.keyColorG = 0; p.keyColorB = 1; return p; }
 }
+const AvatarMode = { OFF: 0, REPLACE_BG: 1, HEAD_OVERLAY: 2 };
 const sdk = {
   SkinParams: class {}, FaceParams: class {}, SnapBeautyEngine: class {},
-  EyeMakeupParams, LowLightParams, StudioLightingParams, ChromaKeyParams
+  EyeMakeupParams, LowLightParams, StudioLightingParams, ChromaKeyParams, AvatarMode
 };
 const api = fs.readFileSync(path.join(installed, 'src/main/ets/SnapBeautyEngine.d.ets'), 'utf8');
-for (const member of ['SnapBeautyEngine', 'SkinParams', 'FaceParams', 'setMakeup', 'setFilter', 'setLipstick', 'attach', 'release']) {
+for (const member of ['SnapBeautyEngine', 'SkinParams', 'FaceParams', 'AvatarMode', 'FaceBlendshape', 'setMakeup', 'setFilter', 'setLipstick', 'setAvatarAsset', 'clearAvatar', 'setBlendshapeModelPath', 'setFaceBlendshapeListener', 'attach', 'release']) {
   check(api.includes(member), `Published SDK declaration: ${member}`);
 }
 check(fs.existsSync(path.join(installed, 'ets/modules.abc')), 'compiled SDK bytecode is supplied');
@@ -74,7 +75,7 @@ const filterIds = Object.keys(JSON.parse(fs.readFileSync(path.join(assets, 'snap
 const settings = new EffectSettings();
 settings.initialize({}, catalog, filterIds);
 equal(SKIN.length, 12); equal(FACE.length, 25);
-equal(TABS.length, 14);
+equal(TABS.length, 15);
 equal([...SKIN.map(item => item.label)], ['磨皮', '美白', '红润', '卧蚕', '锐化', '清晰', '祛斑痘', '亮眼', '美牙', '去黑眼圈', '去法令纹', '五官立体']);
 equal([...FACE.map(item => item.label)], ['瘦脸', 'V 脸', '窄脸', '短脸', '小脸', '颧骨', '下颌骨', '大眼', '圆眼', '下巴', '额头', '瘦鼻', '嘴型', '唇厚', '眼睛高度', '开眼角', '眼睑下至', '眼距', '眼睛倾斜', '鼻长', '人中', '微笑嘴角', '眉高', '眉间距', '眉毛粗细']);
 equal(settings.filters.length, 28); equal(settings.makeups.length, 16);
@@ -96,6 +97,9 @@ const engine = {
   setEyebrow(id, strength) { this.eyebrow = id; this.eyebrowStrength = strength; },
   setVirtualBackgroundBlur(strength) { this.bgBlur = strength; },
   clearVirtualBackground() { this.bgBlur = 0; },
+  setBlendshapeModelPath(p) { this.blendshapeModelPath = p; },
+  setAvatarAsset(p, m) { this.avatarPath = p; this.avatarMode = m; },
+  clearAvatar() { this.avatarPath = ''; this.avatarMode = 0; },
 };
 settings.apply(engine);
 equal(engine.maxFaces, 2); equal(engine.frameBudgetMs, 1000 / 30);

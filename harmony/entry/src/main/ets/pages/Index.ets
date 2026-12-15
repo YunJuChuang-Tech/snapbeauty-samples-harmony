@@ -3,11 +3,12 @@ import fs from '@ohos.file.fs';
 import promptAction from '@ohos.promptAction';
 import photoAccessHelper from '@ohos.file.photoAccessHelper';
 import { image } from '@kit.ImageKit';
-import { SnapBeautyEngine, FaceAnchor, HandAnchor } from '@snapbeauty/core';
+import { SnapBeautyEngine, FaceAnchor, HandAnchor, AvatarMode, FaceBlendshape } from '@snapbeauty/core';
 import { installDemoAssets } from '../model/MakeupAssets';
 import { CameraPreview } from '../model/CameraPreview';
 import { BACKGROUNDS, EffectOption, EffectSettings, TABS } from '../model/EffectSettings';
 import { gestureLabel, StickerAssetManager } from '../model/StickerAssets';
+import { AvatarAssetManager } from '../model/AvatarAssets';
 
 interface FilterCatalog { inputScale: Record<string, number>; }
 interface HostFilter { id: string; file: string; width: number; height: number; }
@@ -40,10 +41,12 @@ struct Index {
   @State showFaceSettings: boolean = false;
   @State maxFaces: number = 2;
   @State frameBudgetMs: number = 1000 / 30;
+  @State avatarModeHead: boolean = false;
   private controller: XComponentController = new XComponentController();
   private engine: SnapBeautyEngine = new SnapBeautyEngine();
   private settings: EffectSettings = new EffectSettings();
   private stickerAssets: StickerAssetManager = new StickerAssetManager();
+  private avatarAssets: AvatarAssetManager = new AvatarAssetManager();
   private camera: CameraPreview | undefined;
   private hostContext: common.UIAbilityContext | undefined;
   private root: string = '';
@@ -53,14 +56,16 @@ struct Index {
   private statusTimer: number = -1;
   private faceHudText: string = '';
   private handHudText: string = '';
+  private avatarHudText: string = '';
   private anchorListenersBound: boolean = false;
+  private blendshapeListenerBound: boolean = false;
   private lastProgressBucket: number = -1;
 
   aboutToAppear(): void {
     const context = getContext(this) as common.UIAbilityContext;
     this.hostContext = context;
     this.camera = new CameraPreview(context, this.engine, (message: string) => { if (!this.disposed) { this.message = message; } });
-    Promise.all([installDemoAssets(context), this.stickerAssets.initialize(context)]).then((results) => {
+    Promise.all([installDemoAssets(context), this.stickerAssets.initialize(context), this.avatarAssets.initialize(context)]).then((results) => {
       if (this.disposed) { return; }
       const assets = results[0];
       this.root = assets.root;
@@ -76,9 +81,11 @@ struct Index {
       }
       this.settings.initialize(context, assets.catalog,
         Object.keys(filters.inputScale).concat(hostFilters.filters.map((f: HostFilter) => f.id)).sort(),
-        this.stickerAssets.specs());
+        this.stickerAssets.specs(), this.avatarAssets.specs());
       const cachedHand = this.stickerAssets.cachedHandBundlePath();
       if (cachedHand !== null) { this.settings.handBundlePath = cachedHand; }
+      const cachedBs = this.avatarAssets.cachedModelPath();
+      if (cachedBs !== null) { this.settings.blendshapeModelPath = cachedBs; }
       this.settings.apply(this.engine);
       this.ready = true;
       this.refresh();
@@ -89,6 +96,11 @@ struct Index {
         this.settings.updateStickerSpecs(specs);
         this.refresh(true);
       });
+      this.avatarAssets.refreshManifest(false, (specs) => {
+        if (this.disposed) { return; }
+        this.settings.updateAvatarSpecs(specs);
+        this.refresh(true);
+      });
     }).catch((error: Error) => { this.message = `资源初始化失败：${error.message}`; });
   }
   onPageShow(): void { this.visible = true; this.requestCamera(); this.startStatusTimer(); }
@@ -97,6 +109,7 @@ struct Index {
     this.disposed = true; this.visible = false; this.clearOriginal(); this.stopStatusTimer();
     this.engine.setFaceAnchorListener(null);
     this.engine.setHandAnchorListener(null);
+    this.engine.setFaceBlendshapeListener(null);
     this.requestCamera(); this.settings.save();
   }
   private startStatusTimer(): void {
@@ -105,6 +118,7 @@ struct Index {
       if (!this.visible || !this.ready || this.disposed) { return; }
       try {
         const prefixParts: string[] = [];
+        if (this.settings.avatarId.length > 0 && this.avatarHudText.length > 0) { prefixParts.push(this.avatarHudText); }
         if (this.settings.anchorHud && this.faceHudText.length > 0) { prefixParts.push(this.faceHudText); }
         if (this.settings.anchorHud && this.handHudText.length > 0) { prefixParts.push(this.handHudText); }
         const prefix = prefixParts.length > 0 ? `${prefixParts.join(' · ')} · ` : '';
@@ -192,6 +206,26 @@ struct Index {
       this.handHudText = name.length > 0 ? `${name} ${Math.round(h.gestureConfidence * 100)}%` : `手×${hands.length}`;
     });
   }
+  private syncBlendshapeListener(): void {
+    const active = this.settings.avatarId.length > 0;
+    if (!active) {
+      if (!this.blendshapeListenerBound) { return; }
+      this.blendshapeListenerBound = false;
+      this.avatarHudText = '';
+      this.engine.setFaceBlendshapeListener(null);
+      return;
+    }
+    if (this.blendshapeListenerBound) { return; }
+    this.blendshapeListenerBound = true;
+    this.engine.setFaceBlendshapeListener((list: FaceBlendshape[]) => {
+      if (list.length === 0) { this.avatarHudText = '3D:无脸'; return; }
+      const f = list[0];
+      const jaw = Math.round(f.weight('jawOpen') * 100);
+      const blink = Math.round(Math.max(f.weight('eyeBlinkLeft'), f.weight('eyeBlinkRight')) * 100);
+      const smile = Math.round(Math.max(f.weight('mouthSmileLeft'), f.weight('mouthSmileRight')) * 100);
+      this.avatarHudText = `Y${Math.round(f.yaw)}°P${Math.round(f.pitch)}°R${Math.round(f.roll)}° 嘴${jaw} 眨${blink} 笑${smile}`;
+    });
+  }
   private refresh(bumpDownload: boolean = false): void {
     this.tab = this.settings.tab;
     this.options = this.settings.options();
@@ -202,12 +236,20 @@ struct Index {
     this.anchorHud = this.settings.anchorHud;
     this.maxFaces = this.settings.maxFaces;
     this.frameBudgetMs = this.settings.frameBudgetMs;
+    this.avatarModeHead = this.settings.avatarMode === AvatarMode.HEAD_OVERLAY;
     this.updatePendingTitle();
     this.sliderTitle = this.settings.sliderTitle(this.pendingTitle);
     this.sliderEnabled = this.settings.sliderEnabled();
     if (bumpDownload) { this.downloadTick++; }
   }
   private chipKey(item: EffectOption): string {
+    if (this.tab === 14) {
+      const tick = this.downloadTick;
+      if (item.id.length === 0) { return '14_none'; }
+      const pct = this.avatarAssets.downloadProgress(item.id);
+      if (pct !== null) { return `14_${item.id}_dl_${pct}_${tick}`; }
+      return this.avatarAssets.isDownloaded(item.id) ? `14_${item.id}_ready` : `14_${item.id}_need`;
+    }
     if (this.tab !== 8 && this.tab !== 9) { return `${this.tab}_${item.id}`; }
     // Read downloadTick so ArkUI diffs only tabs 8/9 when a download state changes.
     const tick = this.downloadTick;
@@ -230,16 +272,21 @@ struct Index {
     if (this.pendingId.length === 0) { this.pendingTitle = ''; return; }
     const opt = this.options.find((item: EffectOption) => item.id === this.pendingId);
     if (!opt) { this.pendingTitle = ''; return; }
-    const pct = this.pendingId === 'anchor_hud'
-      ? this.stickerAssets.handBundleProgress()
-      : this.stickerAssets.downloadProgress(this.pendingId);
+    const pct = this.tab === 14
+      ? this.avatarAssets.downloadProgress(this.pendingId)
+      : (this.pendingId === 'anchor_hud'
+        ? this.stickerAssets.handBundleProgress()
+        : this.stickerAssets.downloadProgress(this.pendingId));
     this.pendingTitle = pct !== null ? `下载 ${opt.label} ${pct}%` : '';
   }
   private update(): void {
     const cachedHand = this.stickerAssets.cachedHandBundlePath();
     if (cachedHand !== null) { this.settings.handBundlePath = cachedHand; }
+    const cachedBs = this.avatarAssets.cachedModelPath();
+    if (cachedBs !== null) { this.settings.blendshapeModelPath = cachedBs; }
     this.settings.apply(this.engine);
     this.syncAnchorListeners();
+    this.syncBlendshapeListener();
     this.settings.save();
     this.refresh();
   }
@@ -249,6 +296,13 @@ struct Index {
     return `${this.bidirectional && value > 0 ? '+' : ''}${value}`;
   }
   private chipText(item: EffectOption): string {
+    if (this.tab === 14) {
+      if (item.id.length === 0) { return item.label; }
+      const pct = this.avatarAssets.downloadProgress(item.id);
+      if (pct !== null) { return `${item.label} ${pct}%`; }
+      if (!this.avatarAssets.isDownloaded(item.id)) { return `${item.label} ↓`; }
+      return item.label;
+    }
     if (this.tab !== 8 && this.tab !== 9) { return item.label; }
     if (item.id.length === 0) { return item.label; }
     if (item.id === 'anchor_hud') {
@@ -269,12 +323,62 @@ struct Index {
     return this.selected === index;
   }
   private chipDownloading(item: EffectOption): boolean {
+    if (this.tab === 14) {
+      if (item.id.length === 0) { return false; }
+      return this.avatarAssets.downloadProgress(item.id) !== null;
+    }
     if (this.tab !== 8 && this.tab !== 9) { return false; }
     if (item.id === 'anchor_hud') { return this.tab === 9 && this.stickerAssets.handBundleProgress() !== null; }
     if (item.id.length === 0) { return false; }
     return this.stickerAssets.downloadProgress(item.id) !== null;
   }
   private handleOptionClick(item: EffectOption, index: number): void {
+    if (this.tab === 14) {
+      if (item.id.length === 0) {
+        this.pendingId = '';
+        this.settings.setActiveAvatar('', '');
+        this.update();
+        return;
+      }
+      if (this.avatarAssets.isDownloaded(item.id)) {
+        this.pendingId = '';
+        const localPath = item.id === 'hud_only' ? '' : (this.avatarAssets.cachedPackPath(item.id) || '');
+        this.settings.setActiveAvatar(item.id, localPath);
+        this.update();
+        return;
+      }
+      this.pendingId = item.id;
+      this.lastProgressBucket = -1;
+      this.refresh(true);
+      this.avatarAssets.downloadPack(
+        item.id,
+        (pct: number) => {
+          const bucket = Math.floor(pct / 2);
+          if (bucket !== this.lastProgressBucket || pct === 0 || pct >= 99) {
+            this.lastProgressBucket = bucket;
+            this.refresh(true);
+          }
+        },
+        (path: string | null, err: string) => {
+          if (path !== null) {
+            const mp = this.avatarAssets.cachedModelPath();
+            if (mp !== null) { this.settings.blendshapeModelPath = mp; }
+            if (this.pendingId === item.id) {
+              this.pendingId = '';
+              this.settings.setActiveAvatar(item.id, path);
+              this.update();
+              this.downloadTick++;
+              return;
+            }
+          } else if (this.pendingId === item.id) {
+            this.pendingId = '';
+            promptAction.showToast({ message: `${item.label} 下载失败：${err}` });
+          }
+          this.refresh(true);
+        }
+      );
+      return;
+    }
     if (this.tab === 8 || this.tab === 9) {
       if (item.id === 'anchor_hud') {
         if (this.tab === 9 && !this.settings.anchorHud && !this.stickerAssets.isHandBundleReady()) {
@@ -510,21 +614,35 @@ struct Index {
                 Row({ space: 6 }) {
                   Text(this.sliderTitle)
                     .fontSize(11).fontColor('#F2F4EC').maxLines(1)
-                  Slider({ value: this.strength * 100, min: 0, max: 100, step: 1 })
-                    .layoutWeight(1).height(28).selectedColor('#DDFF9A').enabled(this.sliderEnabled)
-                    .onChange((value: number, mode: SliderChangeMode) => {
-                      const unitVal = value / 100;
-                      this.strength = unitVal;
-                      this.settings.change(unitVal);
-                      this.settings.applyActiveTab(this.engine);
-                      if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-                        this.settings.save();
-                      }
-                    })
-                  Text(this.valueLabel()).fontSize(12).fontColor('#DDFF9A').width(30).textAlign(TextAlign.End)
-                  if (this.tab < 2 || (this.tab === 13 && this.sliderEnabled)) {
-                    Text('恢复').fontSize(10).fontColor('#A3ADA4').padding({ left: 4, right: 2 })
-                      .onClick(() => { this.settings.resetItem(); this.update(); })
+                  if (this.tab === 14) {
+                    Blank().layoutWeight(1)
+                    Text('背景替换').fontSize(10)
+                      .fontColor(!this.avatarModeHead ? '#101311' : '#F2F4EC')
+                      .backgroundColor(!this.avatarModeHead ? '#DDFF9A' : '#7A262D28')
+                      .padding({ left: 10, right: 10, top: 4, bottom: 4 }).borderRadius(12)
+                      .onClick(() => { this.settings.avatarMode = AvatarMode.REPLACE_BG; this.update(); })
+                    Text('AR头套').fontSize(10)
+                      .fontColor(this.avatarModeHead ? '#101311' : '#F2F4EC')
+                      .backgroundColor(this.avatarModeHead ? '#DDFF9A' : '#7A262D28')
+                      .padding({ left: 10, right: 10, top: 4, bottom: 4 }).borderRadius(12)
+                      .onClick(() => { this.settings.avatarMode = AvatarMode.HEAD_OVERLAY; this.update(); })
+                  } else {
+                    Slider({ value: this.strength * 100, min: 0, max: 100, step: 1 })
+                      .layoutWeight(1).height(28).selectedColor('#DDFF9A').enabled(this.sliderEnabled)
+                      .onChange((value: number, mode: SliderChangeMode) => {
+                        const unitVal = value / 100;
+                        this.strength = unitVal;
+                        this.settings.change(unitVal);
+                        this.settings.applyActiveTab(this.engine);
+                        if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                          this.settings.save();
+                        }
+                      })
+                    Text(this.valueLabel()).fontSize(12).fontColor('#DDFF9A').width(30).textAlign(TextAlign.End)
+                    if (this.tab < 2 || (this.tab === 13 && this.sliderEnabled)) {
+                      Text('恢复').fontSize(10).fontColor('#A3ADA4').padding({ left: 4, right: 2 })
+                        .onClick(() => { this.settings.resetItem(); this.update(); })
+                    }
                   }
                 }.width('100%').height(32)
                 Scroll() {
@@ -554,6 +672,12 @@ struct Index {
                               this.stickerAssets.refreshManifest(false, (specs) => {
                                 if (this.disposed) { return; }
                                 this.settings.updateStickerSpecs(specs);
+                                this.refresh(true);
+                              });
+                            } else if (index === 14) {
+                              this.avatarAssets.refreshManifest(false, (specs) => {
+                                if (this.disposed) { return; }
+                                this.settings.updateAvatarSpecs(specs);
                                 this.refresh(true);
                               });
                             }
