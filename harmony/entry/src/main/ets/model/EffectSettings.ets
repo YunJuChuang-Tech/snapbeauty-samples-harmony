@@ -146,7 +146,7 @@ export class EffectSettings {
   handBundlePath: string = '';
   avatarId: string = '';
   avatarPath: string = '';
-  avatarMode: AvatarMode = AvatarMode.REPLACE_BG;
+  avatarMode: AvatarMode = AvatarMode.HEAD_OVERLAY;
   blendshapeModelPath: string = '';
   anchorHud: boolean = false;
   lowLightStrength: number = 1.0;
@@ -403,7 +403,7 @@ export class EffectSettings {
     this.stickerPath = '';
     this.avatarId = '';
     this.avatarPath = '';
-    this.avatarMode = AvatarMode.REPLACE_BG;
+    this.avatarMode = AvatarMode.HEAD_OVERLAY;
     this.anchorHud = false;
     this.lowLightStrength = 1.0;
     this.backgroundBlur = 0.70;
@@ -441,7 +441,7 @@ export class EffectSettings {
     this.stickerPath = '';
     this.avatarId = '';
     this.avatarPath = '';
-    this.avatarMode = AvatarMode.REPLACE_BG;
+    this.avatarMode = AvatarMode.HEAD_OVERLAY;
     this.anchorHud = false;
     this.lowLightStrength = 1.0;
     this.backgroundBlur = 0.70;
