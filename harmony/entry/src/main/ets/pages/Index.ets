@@ -1,6 +1,8 @@
 import common from '@ohos.app.ability.common';
 import fs from '@ohos.file.fs';
 import promptAction from '@ohos.promptAction';
+import photoAccessHelper from '@ohos.file.photoAccessHelper';
+import { image } from '@kit.ImageKit';
 import { SnapBeautyEngine, FaceAnchor, HandAnchor } from '@snapbeauty/core';
 import { installDemoAssets } from '../model/MakeupAssets';
 import { CameraPreview } from '../model/CameraPreview';
@@ -26,11 +28,14 @@ struct Index {
   @State bidirectional: boolean = false;
   @State panel: boolean = true;
   @State malePreset: boolean = false;
-  @State scene: boolean = false;
   @State original: boolean = false;
+  @State capturing: boolean = false;
+  @State shutterFlash: boolean = false;
   @State anchorHud: boolean = false;
   @State pendingId: string = '';
   @State pendingTitle: string = '';
+  @State sliderTitle: string = '';
+  @State sliderEnabled: boolean = false;
   @State downloadTick: number = 0;
   @State showFaceSettings: boolean = false;
   @State maxFaces: number = 2;
@@ -97,7 +102,7 @@ struct Index {
   private startStatusTimer(): void {
     if (this.statusTimer !== -1 || !this.ready || this.disposed) { return; }
     this.statusTimer = setInterval(() => {
-      if (!this.scene || !this.visible || !this.ready || this.disposed) { return; }
+      if (!this.visible || !this.ready || this.disposed) { return; }
       try {
         const prefixParts: string[] = [];
         if (this.settings.anchorHud && this.faceHudText.length > 0) { prefixParts.push(this.faceHudText); }
@@ -116,10 +121,49 @@ struct Index {
   private foregroundChanged(): void { if (!this.foreground) { this.clearOriginal(); } this.requestCamera(); }
   private requestCamera(): void {
     this.settings.invalidateApplied();
-    this.camera?.request(this.scene && this.visible && this.foreground && this.ready && !this.disposed,
+    this.camera?.request(this.visible && this.foreground && this.ready && !this.disposed,
       this.settings.front, this.surface, this.root);
   }
   private clearOriginal(): void { this.original = false; this.engine.setShowOriginal(false); }
+  private async captureAndSavePhoto(): Promise<void> {
+    if (this.capturing || !this.ready || !this.hostContext) { return; }
+    this.capturing = true;
+    try {
+      const frame = this.engine.captureFrame();
+      if (frame === null || frame.width <= 0 || frame.height <= 0 || frame.data.byteLength === 0) {
+        promptAction.showToast({ message: '画面尚未就绪，请稍后再试' });
+        return;
+      }
+      this.shutterFlash = true;
+      setTimeout(() => { this.shutterFlash = false; }, 120);
+      const pixelMap = await image.createPixelMap(frame.data, {
+        editable: false,
+        srcPixelFormat: image.PixelMapFormat.RGBA_8888,
+        pixelFormat: image.PixelMapFormat.RGBA_8888,
+        size: { width: frame.width, height: frame.height }
+      });
+      const packer = image.createImagePacker();
+      let file: fs.File | undefined;
+      try {
+        const helper = photoAccessHelper.getPhotoAccessHelper(this.hostContext);
+        const uri = await helper.createAsset(photoAccessHelper.PhotoType.IMAGE, 'jpg');
+        file = fs.openSync(uri, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
+        await packer.packToFile(pixelMap, file.fd, { format: 'image/jpeg', quality: 95 });
+        promptAction.showToast({ message: '照片已保存到相册' });
+      } finally {
+        if (file !== undefined) {
+          try { fs.closeSync(file); } catch (_) {}
+        }
+        try { await packer.release(); } catch (_) {}
+        try { await pixelMap.release(); } catch (_) {}
+      }
+    } catch (error) {
+      const msg = (error as Error)?.message || '保存失败';
+      promptAction.showToast({ message: `拍照保存失败：${msg}` });
+    } finally {
+      this.capturing = false;
+    }
+  }
   private syncAnchorListeners(): void {
     if (!this.settings.anchorHud) {
       if (!this.anchorListenersBound) { return; }
@@ -159,6 +203,8 @@ struct Index {
     this.maxFaces = this.settings.maxFaces;
     this.frameBudgetMs = this.settings.frameBudgetMs;
     this.updatePendingTitle();
+    this.sliderTitle = this.settings.sliderTitle(this.pendingTitle);
+    this.sliderEnabled = this.settings.sliderEnabled();
     if (bumpDownload) { this.downloadTick++; }
   }
   private chipKey(item: EffectOption): string {
@@ -198,7 +244,7 @@ struct Index {
     this.refresh();
   }
   private valueLabel(): string {
-    if (!this.settings.sliderEnabled()) { return '—'; }
+    if (!this.sliderEnabled) { return '—'; }
     const value = Math.round(this.strength * 100 - (this.bidirectional ? 50 : 0));
     return `${this.bidirectional && value > 0 ? '+' : ''}${value}`;
   }
@@ -351,40 +397,23 @@ struct Index {
 
   build() {
     Column() {
-      if (!this.scene) {
-        Column() {
-          Text('✦').fontSize(44).fontColor('#DDFF9A').width(64).height(64).textAlign(TextAlign.Center)
-          Text('SnapBeauty\nSamples').fontSize(32).fontWeight(FontWeight.Bold).fontColor('#F2F4EC')
-            .width('100%').margin({ top: 24, bottom: 12 })
-          Text('选一个场景，马上开始。').fontSize(15).fontColor('#A3ADA4').width('100%').margin({ bottom: 32 })
-          Column({ space: 8 }) {
-            Text('01  相机美颜').fontSize(18).fontWeight(FontWeight.Bold).fontColor('#DDFF9A').width('100%')
-            Text('本地预览 · 贴纸与手势 · 参数调节 · 原图对比').fontSize(12).fontColor('#A3ADA4').width('100%')
-          }.width('100%').padding(20).backgroundColor('#202921').borderRadius(20)
-            .onClick(() => { this.scene = true; this.requestCamera(); })
-          Text('简单一点，自然一点。').fontSize(12).fontColor('#A3ADA4').width('100%').margin({ top: 30 })
-        }.justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Start)
-          .padding({ left: 24, right: 24, top: px2vp(this.safeTopPx), bottom: px2vp(this.safeBottomPx) })
+      Row({ space: 8 }) {
+        Text('✦').fontSize(22).fontColor('#DDFF9A')
+        Column({ space: 2 }) {
+          Text('SNAPBEAUTY').fontSize(12).fontWeight(FontWeight.Bold).fontColor('#F2F4EC')
+          Text('实时美颜  /  相机体验').fontSize(9).fontColor('#A3ADA4')
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      }.width('100%').padding({ left: 14, right: 14, top: px2vp(this.safeTopPx) + 6, bottom: 6 })
+      Stack({ alignContent: Alignment.Bottom }) {
+        XComponent({ id: 'camera-preview', type: XComponentType.SURFACE, controller: this.controller })
           .width('100%').height('100%')
-      } else {
-        Row({ space: 8 }) {
-          Text('‹').fontSize(26).fontColor('#DDFF9A').width(24).onClick(() => {
-            this.clearOriginal(); this.scene = false; this.showFaceSettings = false; this.requestCamera();
-          })
-          Text('✦').fontSize(22).fontColor('#DDFF9A')
-          Column({ space: 2 }) {
-            Text('SNAPBEAUTY').fontSize(12).fontWeight(FontWeight.Bold).fontColor('#F2F4EC')
-            Text('SAMPLES  /  相机体验').fontSize(9).fontColor('#A3ADA4')
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Text('01').fontSize(11).fontColor('#DDFF9A')
-        }.width('100%').padding({ left: 14, right: 14, top: px2vp(this.safeTopPx) + 6, bottom: 6 })
-        Stack({ alignContent: Alignment.Bottom }) {
-          XComponent({ id: 'camera-preview', type: XComponentType.SURFACE, controller: this.controller })
-            .width('100%').height('100%')
-            .onLoad(() => { this.surface = this.controller.getXComponentSurfaceId(); this.requestCamera(); })
-            .onDestroy(() => { this.surface = ''; this.clearOriginal(); this.requestCamera(); })
-            .onClick(() => { this.clearOriginal(); this.showFaceSettings = false; this.panel = !this.panel; })
-          Column() {
+          .onLoad(() => { this.surface = this.controller.getXComponentSurfaceId(); this.requestCamera(); })
+          .onDestroy(() => { this.surface = ''; this.clearOriginal(); this.requestCamera(); })
+          .onClick(() => { this.clearOriginal(); this.showFaceSettings = false; this.panel = !this.panel; })
+        if (this.shutterFlash) {
+          Column().width('100%').height('100%').backgroundColor('#55FFFFFF').hitTestBehavior(HitTestMode.None)
+        }
+        Column() {
             Row({ space: 6 }) {
               Text(this.original ? '正在查看原图' : this.message).fontSize(10).fontColor('#F2F4EC').maxLines(1)
                 .padding({ left: 10, right: 10, top: 6, bottom: 6 }).backgroundColor('#88101311').borderRadius(14)
@@ -443,13 +472,28 @@ struct Index {
                   .onClick(() => { this.clearOriginal(); this.requestCamera(); })
               }
               Button('重置').fontSize(11).fontColor('#F2F4EC').backgroundColor('#99101311').height(28)
-                .padding({ left: 12, right: 12 })
+                .padding({ left: 10, right: 10 })
                 .onClick(() => { this.pendingId = ''; this.clearOriginal(); this.settings.reset(); this.update(); })
-              Button(this.original ? '正在查看原图' : '按住对比原图').fontSize(11).fontWeight(FontWeight.Bold)
-                .fontColor('#101311').backgroundColor('#D9DDFF9A').height(28).padding({ left: 12, right: 12 })
+              Button(this.original ? '原图' : '按住对比').fontSize(11).fontWeight(FontWeight.Medium)
+                .fontColor('#F2F4EC').backgroundColor('#99101311').height(28).padding({ left: 10, right: 10 })
                 .onTouch((event: TouchEvent) => {
                   if (event.type === TouchType.Down) { this.original = true; this.engine.setShowOriginal(true); }
                   if (event.type === TouchType.Up || event.type === TouchType.Cancel) { this.clearOriginal(); }
+                })
+              SaveButton({ icon: SaveIconStyle.FULL_FILLED, text: SaveDescription.SAVE_IMAGE, buttonType: ButtonType.Capsule })
+                .height(32)
+                .iconSize(14)
+                .fontSize(11)
+                .iconColor('#101311')
+                .fontColor('#101311')
+                .backgroundColor('#DDFF9A')
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                .onClick((_event: ClickEvent, result: SaveButtonOnClickResult) => {
+                  if (result === SaveButtonOnClickResult.SUCCESS) {
+                    this.captureAndSavePhoto();
+                  } else {
+                    promptAction.showToast({ message: '未获得相册保存授权，请重试' });
+                  }
                 })
             }.width('100%').padding({ left: 12, right: 12, bottom: 6 })
             Column() {
@@ -464,10 +508,10 @@ struct Index {
               }))
               if (this.panel && this.ready) {
                 Row({ space: 6 }) {
-                  Text(this.settings.sliderTitle(this.pendingTitle))
+                  Text(this.sliderTitle)
                     .fontSize(11).fontColor('#F2F4EC').maxLines(1)
                   Slider({ value: this.strength * 100, min: 0, max: 100, step: 1 })
-                    .layoutWeight(1).height(28).selectedColor('#DDFF9A').enabled(this.settings.sliderEnabled())
+                    .layoutWeight(1).height(28).selectedColor('#DDFF9A').enabled(this.sliderEnabled)
                     .onChange((value: number, mode: SliderChangeMode) => {
                       const unitVal = value / 100;
                       this.strength = unitVal;
@@ -478,7 +522,7 @@ struct Index {
                       }
                     })
                   Text(this.valueLabel()).fontSize(12).fontColor('#DDFF9A').width(30).textAlign(TextAlign.End)
-                  if (this.tab < 2 || (this.tab === 13 && this.settings.sliderEnabled())) {
+                  if (this.tab < 2 || (this.tab === 13 && this.sliderEnabled)) {
                     Text('恢复').fontSize(10).fontColor('#A3ADA4').padding({ left: 4, right: 2 })
                       .onClick(() => { this.settings.resetItem(); this.update(); })
                   }
@@ -525,8 +569,7 @@ struct Index {
             }.width('100%').padding({ left: 14, right: 14, bottom: px2vp(this.safeBottomPx) }).backgroundColor('#A8101411')
               .borderRadius({ topLeft: 20, topRight: 20 })
           }.width('100%').height('100%').hitTestBehavior(HitTestMode.Transparent)
-        }.width('100%').layoutWeight(1)
-      }
+      }.width('100%').layoutWeight(1)
     }.width('100%').height('100%').backgroundColor('#101311')
   }
 }
