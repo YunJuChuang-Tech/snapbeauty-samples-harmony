@@ -69,7 +69,25 @@ struct Index {
       if (this.disposed) { return; }
       const assets = results[0];
       this.root = assets.root;
-      const filters = JSON.parse(fs.readTextSync(`${assets.root}/snapbeauty/luts/luts.json`)) as FilterCatalog;
+      const lutsJsonPath = `${assets.root}/snapbeauty/luts/luts.json`;
+      const coreBundlePath = `${assets.root}/snapbeauty/snapbeauty_core.bundle`;
+      let sdkFilterIds: string[];
+      if (fs.accessSync(lutsJsonPath)) {
+        const filters = JSON.parse(fs.readTextSync(lutsJsonPath)) as FilterCatalog;
+        sdkFilterIds = Object.keys(filters.inputScale);
+      } else if (fs.accessSync(coreBundlePath)) {
+        sdkFilterIds = [
+          'bright1', 'bright2', 'bright4',
+          'cool1', 'cool4', 'cool11',
+          'fresh2', 'fresh3',
+          'muted1', 'natural1',
+          'peach1', 'peach5',
+          'rose1', 'rose2', 'rose7', 'rose8',
+          'stylized5',
+        ];
+      } else {
+        throw new Error('缺少内置滤镜资源');
+      }
       const hostFilters = JSON.parse(fs.readTextSync(`${assets.root}/host-filters/index.json`)) as HostFilterIndex;
       for (const f of hostFilters.filters) {
         const file = fs.openSync(`${assets.root}/${f.file}`, fs.OpenMode.READ_ONLY);
@@ -80,7 +98,7 @@ struct Index {
         } finally { fs.closeSync(file); }
       }
       this.settings.initialize(context, assets.catalog,
-        Object.keys(filters.inputScale).concat(hostFilters.filters.map((f: HostFilter) => f.id)).sort(),
+        sdkFilterIds.concat(hostFilters.filters.map((f: HostFilter) => f.id)).sort(),
         this.stickerAssets.specs(), this.avatarAssets.specs());
       const cachedHand = this.stickerAssets.cachedHandBundlePath();
       if (cachedHand !== null) { this.settings.handBundlePath = cachedHand; }
