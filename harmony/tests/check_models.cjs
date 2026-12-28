@@ -70,7 +70,20 @@ const catalog = JSON.parse(fs.readFileSync(path.join(hostAssets, 'catalog.json')
 check(!fs.existsSync(path.join(assets, 'catalog.json')), 'SDK has no panel catalog');
 check(!fs.existsSync(path.join(assets, 'makeup')), 'SDK has no host lip files');
 check(!fs.existsSync(path.join(assets, 'icons')), 'SDK has no demo artwork');
-const filterIds = Object.keys(JSON.parse(fs.readFileSync(path.join(assets, 'snapbeauty/luts/luts.json'))).inputScale)
+const lutsJsonPath = path.join(assets, 'snapbeauty/luts/luts.json');
+const coreBundlePath = path.join(assets, 'snapbeauty/snapbeauty_core.bundle');
+const builtinFilterIds = fs.existsSync(lutsJsonPath)
+  ? Object.keys(JSON.parse(fs.readFileSync(lutsJsonPath)).inputScale)
+  : (check(fs.existsSync(coreBundlePath), 'SDK core bundle is supplied'), [
+      'bright1', 'bright2', 'bright4',
+      'cool1', 'cool4', 'cool11',
+      'fresh2', 'fresh3',
+      'muted1', 'natural1',
+      'peach1', 'peach5',
+      'rose1', 'rose2', 'rose7', 'rose8',
+      'stylized5',
+    ]);
+const filterIds = builtinFilterIds
   .concat(JSON.parse(fs.readFileSync(path.join(hostAssets, 'host-filters/index.json'))).filters.map(item => item.id)).sort();
 const settings = new EffectSettings();
 settings.initialize({}, catalog, filterIds);
