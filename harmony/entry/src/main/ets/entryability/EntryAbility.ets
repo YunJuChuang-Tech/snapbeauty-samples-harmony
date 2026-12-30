@@ -2,6 +2,7 @@ import UIAbility from '@ohos.app.ability.UIAbility';
 import window from '@ohos.window';
 import { SnapBeauty } from '@snapbeauty/core';
 import { util } from '@kit.ArkTS';
+import { demoAnalytics } from '../model/DemoAnalytics';
 
 function updateAvoidAreas(main: window.Window): void {
   try {
@@ -17,8 +18,13 @@ function updateAvoidAreas(main: window.Window): void {
 
 export default class EntryAbility extends UIAbility {
   onForeground(): void { AppStorage.setOrCreate('sampleForeground', true); }
-  onBackground(): void { AppStorage.setOrCreate('sampleForeground', false); }
+  onBackground(): void {
+    AppStorage.setOrCreate('sampleForeground', false);
+    demoAnalytics.trackSessionDepth();
+  }
   onWindowStageCreate(stage: window.WindowStage): void {
+    demoAnalytics.init(this.context);
+    demoAnalytics.trackAppLaunch();
     let license: string = '';
     try {
       license = new util.TextDecoder('utf-8').decodeToString(

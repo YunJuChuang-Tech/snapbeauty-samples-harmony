@@ -2,6 +2,7 @@ import camera from '@ohos.multimedia.camera';
 import common from '@ohos.app.ability.common';
 import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
 import { SnapBeautyEngine } from '@snapbeauty/core';
+import { demoAnalytics } from './DemoAnalytics';
 
 // The public SDK owns a single native preview; all page instances share this queue.
 export class CameraPreview {
@@ -29,7 +30,15 @@ export class CameraPreview {
         await this.open(ticket, front, surface, root);
       } catch (error) {
         await this.close();
-        if (ticket === this.generation) { this.report(`相机启动失败：${error.message}`); }
+        if (ticket === this.generation) {
+          const msg = (error as Error)?.message || '';
+          if (msg.indexOf('权限') >= 0) {
+            demoAnalytics.trackCameraReady('permission_denied', 'camera_permission_denied', 0, 0);
+          } else {
+            demoAnalytics.trackCameraReady('init_error', 'camera_init_failed', 0, 0);
+          }
+          this.report(`相机启动失败：${msg}`);
+        }
       }
     }).catch(() => { this.report('相机释放失败，请重新进入应用'); });
   }
@@ -71,6 +80,7 @@ export class CameraPreview {
     if (ticket !== this.generation) { await this.close(); return; }
     await this.session.start();
     if (ticket !== this.generation) { await this.close(); return; }
+    demoAnalytics.trackCameraReady('ok', 'none', profile.size.width, profile.size.height);
     this.report('相机美颜 · 单人模式');
   }
 

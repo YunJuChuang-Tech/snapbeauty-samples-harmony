@@ -9,6 +9,7 @@ import { CameraPreview } from '../model/CameraPreview';
 import { BACKGROUNDS, EffectOption, EffectSettings, TABS } from '../model/EffectSettings';
 import { gestureLabel, StickerAssetManager } from '../model/StickerAssets';
 import { AvatarAssetManager } from '../model/AvatarAssets';
+import { demoAnalytics, DEMO_ANALYTICS_PRIVACY_NOTICE } from '../model/DemoAnalytics';
 
 interface FilterCatalog { inputScale: Record<string, number>; }
 interface HostFilter { id: string; file: string; width: number; height: number; }
@@ -39,6 +40,8 @@ struct Index {
   @State sliderEnabled: boolean = false;
   @State downloadTick: number = 0;
   @State showFaceSettings: boolean = false;
+  @State showAbout: boolean = false;
+  @State analyticsEnabled: boolean = true;
   @State maxFaces: number = 2;
   @State frameBudgetMs: number = 1000 / 30;
   @State avatarModeHead: boolean = false;
@@ -64,6 +67,7 @@ struct Index {
   aboutToAppear(): void {
     const context = getContext(this) as common.UIAbilityContext;
     this.hostContext = context;
+    this.analyticsEnabled = demoAnalytics.isEnabled();
     this.camera = new CameraPreview(context, this.engine, (message: string) => { if (!this.disposed) { this.message = message; } });
     Promise.all([installDemoAssets(context), this.stickerAssets.initialize(context), this.avatarAssets.initialize(context)]).then((results) => {
       if (this.disposed) { return; }
@@ -142,6 +146,9 @@ struct Index {
         const prefix = prefixParts.length > 0 ? `${prefixParts.join(' · ')} · ` : '';
         const faces = this.engine.faceDetected ? `人脸 ${this.engine.faceCount}/${this.settings.maxFaces}` : '将面部放入画面';
         const cost = Math.round(this.engine.lastCostMs);
+        if (this.engine.lastCostMs > 0) {
+          demoAnalytics.recordStatusSample(this.engine.lastCostMs, this.countActiveModules());
+        }
         const nextMsg = `${prefix}${faces} · ${cost} ms`;
         if (nextMsg !== this.message) { this.message = nextMsg; }
       } catch (_) {}
@@ -362,6 +369,7 @@ struct Index {
         this.pendingId = '';
         const localPath = item.id === 'hud_only' ? '' : (this.avatarAssets.cachedPackPath(item.id) || '');
         this.settings.setActiveAvatar(item.id, localPath);
+        demoAnalytics.trackFeatureTry('avatar_3d', item.id);
         this.update();
         return;
       }
@@ -384,6 +392,7 @@ struct Index {
             if (this.pendingId === item.id) {
               this.pendingId = '';
               this.settings.setActiveAvatar(item.id, path);
+              demoAnalytics.trackFeatureTry('avatar_3d', item.id);
               this.update();
               this.downloadTick++;
               return;
@@ -444,6 +453,7 @@ struct Index {
         this.pendingId = '';
         const localPath = this.stickerAssets.cachedPackPath(item.id) || '';
         this.settings.setActiveSticker(item.id, localPath);
+        demoAnalytics.trackFeatureTry(this.tab === 9 ? 'gesture' : 'sticker', item.id);
         this.update();
         return;
       }
@@ -467,6 +477,7 @@ struct Index {
             if (this.pendingId === item.id) {
               this.pendingId = '';
               this.settings.setActiveSticker(item.id, path);
+              demoAnalytics.trackFeatureTry(this.tab === 9 ? 'gesture' : 'sticker', item.id);
               this.update();
               this.downloadTick++;
               return;
@@ -484,6 +495,7 @@ struct Index {
     if (this.tab === 11 && index >= 2 && this.hostContext) {
       const bgKey = BACKGROUNDS[index]?.id || '';
       this.settings.select(index);
+      demoAnalytics.trackFeatureTry('segmentation', bgKey || `bg_${index}`);
       this.refresh();
       this.stickerAssets.loadBackgroundImage(this.hostContext, bgKey).then((decoded) => {
         if (this.disposed || decoded === null) { return; }
@@ -496,6 +508,7 @@ struct Index {
 
     if (this.tab === 13 && (index === 1 || index === 2 || (index > 2 && this.settings.chromaMode.length === 0))) {
       this.settings.select(index);
+      demoAnalytics.trackFeatureTry('segmentation', item.id || `chroma_${index}`);
       const bgIdx = this.settings.selected[11];
       if (bgIdx >= 2 && this.hostContext) {
         const bgKey = BACKGROUNDS[bgIdx]?.id || 'studio';
@@ -514,7 +527,53 @@ struct Index {
     }
 
     this.settings.select(index);
+    this.trackOptionFeature(item, index);
     this.update();
+  }
+
+  private trackOptionFeature(item: EffectOption, index: number): void {
+    if (this.tab === 2 && item.id.length > 0) { demoAnalytics.trackFeatureTry('makeup', item.id); }
+    else if (this.tab === 3 && item.id.length > 0) { demoAnalytics.trackFeatureTry('filter', item.id); }
+    else if (this.tab === 4 && item.id.length > 0) { demoAnalytics.trackFeatureTry('makeup', `lipstick_${item.id}`); }
+    else if (this.tab === 5 && item.id.length > 0) { demoAnalytics.trackFeatureTry('makeup', `blush_${item.id}`); }
+    else if (this.tab === 6 && item.id.length > 0) { demoAnalytics.trackFeatureTry('makeup', `eyebrow_${item.id}`); }
+    else if (this.tab === 7 && item.id.length > 0) { demoAnalytics.trackFeatureTry('makeup', item.id); }
+    else if (this.tab === 10 && item.id.length > 0) { demoAnalytics.trackFeatureTry('retouch', `lowlight_${item.id}`); }
+    else if (this.tab === 11 && index > 0) { demoAnalytics.trackFeatureTry('segmentation', item.id || `bg_${index}`); }
+    else if (this.tab === 12 && index > 0) { demoAnalytics.trackFeatureTry('retouch', `studio_${item.id || index}`); }
+    else if (this.tab === 13 && index > 0) { demoAnalytics.trackFeatureTry('segmentation', `chroma_${item.id || index}`); }
+  }
+
+  private trackSliderFeature(): void {
+    const opt = this.options[this.selected];
+    const key = opt ? opt.id : 'default';
+    if (this.tab === 0) {
+      const isRetouch = key === 'blemishRemoval' || key === 'eyeBrightening' || key === 'teethWhitening' ||
+        key === 'undereyeBags' || key === 'smileLines' || key === 'faceContour' || key === 'aegyoSal';
+      demoAnalytics.trackFeatureTry(isRetouch ? 'retouch' : 'skin_beauty', key);
+    } else if (this.tab === 1) {
+      demoAnalytics.trackFeatureTry('face_reshape', key);
+    } else if (this.tab === 2 || this.tab === 4 || this.tab === 5 || this.tab === 6 || this.tab === 7) {
+      demoAnalytics.trackFeatureTry('makeup', key);
+    } else if (this.tab === 3) {
+      demoAnalytics.trackFeatureTry('filter', key);
+    } else if (this.tab === 10 || this.tab === 12) {
+      demoAnalytics.trackFeatureTry('retouch', key);
+    } else if (this.tab === 11 || this.tab === 13) {
+      demoAnalytics.trackFeatureTry('segmentation', key);
+    }
+  }
+
+  private countActiveModules(): number {
+    let count = 2; // skin + face defaults
+    if (this.settings.maxFaces > 1) { count += 1; }
+    if (this.settings.selected[2] > 0 || this.settings.selected[4] > 0 || this.settings.selected[5] > 0 ||
+      this.settings.selected[6] > 0 || this.settings.selected[7] > 0) { count += 1; }
+    if (this.settings.selected[3] > 0) { count += 1; }
+    if (this.settings.selected[10] > 0 || this.settings.selected[12] > 0) { count += 1; }
+    if (this.settings.selected[11] > 0 || this.settings.chromaMode.length > 0) { count += 1; }
+    if (this.settings.avatarId.length > 0) { count += 1; }
+    return count;
   }
 
   build() {
@@ -525,13 +584,16 @@ struct Index {
           Text('SNAPBEAUTY').fontSize(12).fontWeight(FontWeight.Bold).fontColor('#F2F4EC')
           Text('实时美颜  /  相机体验').fontSize(9).fontColor('#A3ADA4')
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        Text('关于·试用').fontSize(10).fontColor('#DDFF9A')
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 }).backgroundColor('#802B332D').borderRadius(12)
+          .onClick(() => { this.showFaceSettings = false; this.showAbout = !this.showAbout; })
       }.width('100%').padding({ left: 14, right: 14, top: px2vp(this.safeTopPx) + 6, bottom: 6 })
       Stack({ alignContent: Alignment.Bottom }) {
         XComponent({ id: 'camera-preview', type: XComponentType.SURFACE, controller: this.controller })
           .width('100%').height('100%')
           .onLoad(() => { this.surface = this.controller.getXComponentSurfaceId(); this.requestCamera(); })
           .onDestroy(() => { this.surface = ''; this.clearOriginal(); this.requestCamera(); })
-          .onClick(() => { this.clearOriginal(); this.showFaceSettings = false; this.panel = !this.panel; })
+          .onClick(() => { this.clearOriginal(); this.showFaceSettings = false; this.showAbout = false; this.panel = !this.panel; })
         if (this.shutterFlash) {
           Column().width('100%').height('100%').backgroundColor('#55FFFFFF').hitTestBehavior(HitTestMode.None)
         }
@@ -557,6 +619,37 @@ struct Index {
                 .onClick(() => { this.clearOriginal(); this.settings.front = !this.settings.front; this.settings.save(); this.requestCamera(); })
             }.width('100%').padding({ left: 12, right: 12, top: 10 })
             Blank()
+            if (this.showAbout) {
+              Column({ space: 10 }) {
+                Row() {
+                  Text('关于与隐私设置').fontSize(13).fontWeight(FontWeight.Bold).fontColor('#F2F4EC')
+                  Blank()
+                  Text('关闭').fontSize(12).fontColor('#DDFF9A').onClick(() => { this.showAbout = false; })
+                }.width('100%')
+                Text(DEMO_ANALYTICS_PRIVACY_NOTICE).fontSize(11).fontColor('#A3ADA4').lineHeight(16)
+                Row() {
+                  Text('允许匿名功能与帧率统计').fontSize(12).fontColor('#F2F4EC')
+                  Blank()
+                  Toggle({ type: ToggleType.Switch, isOn: this.analyticsEnabled })
+                    .selectedColor('#DDFF9A')
+                    .onChange((isOn: boolean) => {
+                      this.analyticsEnabled = isOn;
+                      demoAnalytics.setEnabled(isOn);
+                    })
+                }.width('100%')
+                Row({ space: 8 }) {
+                  Text('15 天全功能试用 ↗').fontSize(11).fontColor('#101311').fontWeight(FontWeight.Medium)
+                    .padding({ left: 10, right: 10, top: 6, bottom: 6 }).backgroundColor('#DDFF9A').borderRadius(12)
+                    .onClick(() => { this.showAbout = false; demoAnalytics.openCta(this.hostContext, 'trial'); })
+                  Text('五端接入文档 ↗').fontSize(11).fontColor('#F2F4EC')
+                    .padding({ left: 10, right: 10, top: 6, bottom: 6 }).backgroundColor('#7A262D28').borderRadius(12)
+                    .onClick(() => { this.showAbout = false; demoAnalytics.openCta(this.hostContext, 'api_docs'); })
+                  Text('在线咨询 ↗').fontSize(11).fontColor('#F2F4EC')
+                    .padding({ left: 10, right: 10, top: 6, bottom: 6 }).backgroundColor('#7A262D28').borderRadius(12)
+                    .onClick(() => { this.showAbout = false; demoAnalytics.openCta(this.hostContext, 'chat'); })
+                }.width('100%')
+              }.width('92%').padding(14).margin({ bottom: 8 }).backgroundColor('#EB141A15').borderRadius(16)
+            }
             if (this.showFaceSettings) {
               Column({ space: 10 }) {
                 Row() {
@@ -571,7 +664,11 @@ struct Index {
                       .fontColor(this.maxFaces === n ? '#101311' : '#F2F4EC')
                       .backgroundColor(this.maxFaces === n ? '#DDFF9A' : '#7A262D28')
                       .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(12)
-                      .onClick(() => { this.settings.maxFaces = n; this.update(); })
+                      .onClick(() => {
+                        this.settings.maxFaces = n;
+                        if (n > 1) { demoAnalytics.trackFeatureTry('multi_face', `faces_${n}`); }
+                        this.update();
+                      })
                   })
                 }.width('100%')
                 Row({ space: 6 }) {
@@ -653,6 +750,7 @@ struct Index {
                         this.settings.change(unitVal);
                         this.settings.applyActiveTab(this.engine);
                         if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                          this.trackSliderFeature();
                           this.settings.save();
                         }
                       })
