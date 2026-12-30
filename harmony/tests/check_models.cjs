@@ -92,7 +92,7 @@ equal(TABS.length, 15);
 equal([...SKIN.map(item => item.label)], ['磨皮', '美白', '红润', '卧蚕', '锐化', '清晰', '祛斑痘', '亮眼', '美牙', '去黑眼圈', '去法令纹', '五官立体']);
 equal([...FACE.map(item => item.label)], ['瘦脸', 'V 脸', '窄脸', '短脸', '小脸', '颧骨', '下颌骨', '大眼', '圆眼', '下巴', '额头', '瘦鼻', '嘴型', '唇厚', '眼睛高度', '开眼角', '眼睑下至', '眼距', '眼睛倾斜', '鼻长', '人中', '微笑嘴角', '眉高', '眉间距', '眉毛粗细']);
 equal(settings.filters.length, 28); equal(settings.makeups.length, 16);
-equal(settings.makeups[1].label, '晨曦'); equal(settings.filters[0].label, '原色');
+equal(settings.makeups[1].label, '纯欲'); equal(settings.filters[0].label, '原色');
 equal(filterLabel('rose3'), '玫瑰 3'); equal(filterLabel('stylized11'), '个性 11');
 check(filterLabel('nope').startsWith('光谱 ') && !filterLabel('nope').includes('nope'), 'unknown filter series is not the raw id');
 equal(settings.makeup, catalog.makeup[0].key, 'first visit selects the first makeup');
