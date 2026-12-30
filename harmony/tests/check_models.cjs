@@ -121,7 +121,7 @@ settings.tab = 4; settings.select(1); settings.change(0.35); settings.apply(engi
 equal([...engine.lipstick], [0.425, 0.135, 0.13, 0.78]); equal(engine.lipstickStrength, 0.35);
 settings.select(2); settings.change(0.8); settings.select(1); equal(settings.strength(), 0.35);
 settings.select(0); settings.apply(engine); equal(engine.lipstick, null); equal(engine.makeup, catalog.makeup[0].key);
-settings.tab = 5; settings.select(1); settings.apply(engine); equal(engine.blush, 'peach'); equal(engine.blushStrength, 0.5);
+settings.tab = 5; settings.apply(engine); equal(engine.blush, 'peach'); equal(engine.blushStrength, 0.7);
 settings.tab = 6; settings.select(1); settings.apply(engine); equal(engine.eyebrow, 'natural'); equal(engine.eyebrowStrength, 0.58);
 settings.tab = 7; settings.select(7); settings.apply(engine);
 equal(settings.sliderTitle(), '美瞳强度'); equal(engine.eyeMakeup.contactLensId, 'amber_brown'); equal(engine.eyeMakeup.strength, 0.75);
@@ -138,10 +138,12 @@ equal(baseline.face.faceSlimming, 0.28); equal(baseline.face.faceVTaper, 0.22); 
 equal(baseline.face.faceShrinking, 0.15); equal(baseline.face.cheekboneWidth, 0.15); equal(baseline.face.jawWidth, 0.18);
 equal(baseline.face.chinLength, 0.5); equal(baseline.face.eyeScale, 0.18); equal(baseline.face.eyeRoundness, 0.10); equal(baseline.face.noseWidth, 0.14);
 settings.applyGenderPreset(true); settings.apply(engine);
+equal(engine.blush, null); equal(engine.blushStrength, 0);
 equal(engine.skin.smoothing, 0.65 * 6); equal(engine.skin.brightening, 0.35); equal(engine.skin.aegyoSal, 0.4);
 equal(engine.face.faceSlimming, 0.24); equal(engine.face.faceVTaper, 0.16); equal(engine.face.faceShortening, 0);
 equal(engine.face.faceShrinking, 0.15); equal(engine.face.chinLength, 0.5);
 settings.applyGenderPreset(false); settings.apply(engine);
+equal(engine.blush, 'peach'); equal(engine.blushStrength, 0.7);
 // Each UI control must change only its corresponding public SDK property.
 for (const tab of [0, 1]) {
   settings.tab = tab;

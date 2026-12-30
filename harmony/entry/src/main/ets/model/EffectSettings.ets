@@ -136,9 +136,9 @@ export class EffectSettings {
   coupled: boolean = false;
   front: boolean = true;
   tab: number = 0;
-  selected: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  selected: number[] = [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   lipstickLevels: number[] = [0.6, 0.6, 0.6, 0.6, 0.6, 0.6];
-  blushStrength: number = 0.50;
+  blushStrength: number = 0.70;
   eyebrowStrength: number = 0.58;
   eyeMakeupStrength: number = 0.75;
   stickerId: string = '';
@@ -432,9 +432,9 @@ export class EffectSettings {
     this.face = DEFAULT_FACE.slice();
     this.makeup = ''; this.filter = ''; this.coupled = false;
     this.makeupStrength = 0.6; this.filterStrength = 0.6;
-    this.selected = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    this.selected = [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     this.lipstickLevels = [0.6, 0.6, 0.6, 0.6, 0.6, 0.6];
-    this.blushStrength = 0.50;
+    this.blushStrength = 0.70;
     this.eyebrowStrength = 0.58;
     this.eyeMakeupStrength = 0.75;
     this.stickerId = '';
