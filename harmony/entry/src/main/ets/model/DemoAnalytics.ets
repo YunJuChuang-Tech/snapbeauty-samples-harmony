@@ -146,7 +146,7 @@ class DemoAnalyticsImpl {
       os_major: this.osMajor,
       lang: this.lang
     };
-    this.sendEvent('demo_app_launch', data);
+    this.sendEvent('app_launch', data);
   }
 
   trackCameraReady(status: string, errorCode: string, width: number, height: number): void {
@@ -158,7 +158,7 @@ class DemoAnalyticsImpl {
       error_code: errorCode.length > 0 ? errorCode : 'none',
       resolution: this.resolutionBucket(width, height)
     };
-    this.sendEvent('demo_camera_ready', data);
+    this.sendEvent('camera_ready', data);
   }
 
   trackFeatureTry(module: string, preset: string = 'default'): void {
@@ -179,7 +179,7 @@ class DemoAnalyticsImpl {
       module: clean,
       preset: preset.length > 0 ? preset : 'default'
     };
-    this.sendEvent('demo_feature_try', data);
+    this.sendEvent('feature_try', data);
   }
 
   recordStatusSample(costMs: number, activeModulesCount: number): void {
@@ -210,7 +210,7 @@ class DemoAnalyticsImpl {
       frame_ms_bucket: this.frameMsBucket(avgMs),
       active_modules_count: Math.max(0, activeModulesCount)
     };
-    this.sendEvent('demo_perf_bucket', data);
+    this.sendEvent('perf_bucket', data);
   }
 
   trackSessionDepth(): void {
@@ -222,7 +222,7 @@ class DemoAnalyticsImpl {
       modules_tried_count: this.triedModules.size,
       stay_bucket: this.stayBucket(staySec)
     };
-    this.sendEvent('demo_session_depth', data);
+    this.sendEvent('session_depth', data);
   }
 
   trackCtaClick(target: string): void {
@@ -230,7 +230,7 @@ class DemoAnalyticsImpl {
       platform: PLATFORM,
       target: target
     };
-    this.sendEvent('demo_cta_click', data);
+    this.sendEvent('cta_click', data);
   }
 
   ctaUrl(target: string): string {
