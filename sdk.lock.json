@@ -2,10 +2,10 @@
   "version": "1.2.0",
   "artifacts": {
     "harmony": {
-      "version": "1.4.8",
-      "file": "core-1.4.8.har",
-      "bytes": 6103962,
-      "sha256": "f01c17dbb0bf17b151f3f48790f7192a612768a95c79c2d00fcda1a17d3ffe02",
+      "version": "1.5.0",
+      "file": "core-1.5.0.har",
+      "bytes": 6104945,
+      "sha256": "e80e55929e02755f7e73969ad8c14ff6d80637f84c3f3d54d8fcbf9ee4e45032",
       "status": "submitted-ohpm"
     }
   }
